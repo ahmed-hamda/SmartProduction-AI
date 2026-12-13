@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<odoo>
+
+    <!-- =====================================================
+         MENU RACINE
+         ===================================================== -->
+
+    <menuitem
+        id="menu_smart_root"
+        name="SmartProduction AI"
+        sequence="30"
+        groups="smart_production_ai.group_smart_user"
+    />
+
+
+    <!-- =====================================================
+         CAMPAGNES DE PRODUCTION
+         ===================================================== -->
+
+    <menuitem
+        id="menu_smart_campaigns"
+        name="Campagnes de production"
+        parent="menu_smart_root"
+        action="action_smart_campaign"
+        sequence="10"
+        groups="smart_production_ai.group_smart_user"
+    />
+
+
+    <!-- =====================================================
+         ÉVÉNEMENTS N8N
+         ===================================================== -->
+
+    <menuitem
+        id="menu_smart_n8n_events"
+        name="Événements n8n"
+        parent="menu_smart_root"
+        action="action_n8n_events"
+        sequence="20"
+        groups="smart_production_ai.group_smart_user"
+    />
+
+</odoo>

@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_campaign_list" model="ir.ui.view">
+        <field name="name">smart.production.campaign.list</field>
+        <field name="model">smart.production.campaign</field>
+        <field name="arch" type="xml">
+            <list decoration-success="state == 'done'" decoration-muted="state == 'cancel'">
+                <field name="priority" widget="priority"/>
+                <field name="name"/>
+                <field name="title"/>
+                <field name="product_id"/>
+                <field name="product_qty"/>
+                <field name="product_uom_id"/>
+                <field name="warehouse_id" optional="show"/>
+                <field name="date_planned_start"/>
+                <field name="date_deadline" optional="hide"/>
+                <field name="responsible_id" widget="many2one_avatar_user"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_campaign_form" model="ir.ui.view">
+        <field name="name">smart.production.campaign.form</field>
+        <field name="model">smart.production.campaign</field>
+        <field name="arch" type="xml">
+            <form string="Campagne de production">
+                <header>
+                    <button name="action_validate" type="object" string="Valider" class="oe_highlight"
+                            groups="smart_production_ai.group_smart_manager" invisible="state != 'draft'"/>
+                    <button name="action_done" type="object" string="Clôturer la campagne" class="oe_highlight"
+                            groups="smart_production_ai.group_smart_manager" invisible="state != 'production'"/>
+                    <button name="action_reset_draft" type="object" string="Remettre en brouillon"
+                            groups="smart_production_ai.group_smart_manager" invisible="state not in ['ready', 'cancel'] or production_count != 0"/>
+                    <button name="action_cancel" type="object" string="Annuler"
+                            groups="smart_production_ai.group_smart_manager" invisible="state in ['done', 'cancel']"
+                            confirm="Annuler cette campagne ? Les OF doivent avoir été annulés dans Fabrication."/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,ready,production,done"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_productions" type="object" class="oe_stat_button" icon="fa-cogs"
+                                invisible="production_count == 0">
+                            <field name="production_count" widget="statinfo" string="Ordres de fabrication"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Archivée" bg_color="text-bg-danger" invisible="active"/>
+                    <field name="active" invisible="1"/>
+                    <field name="product_tmpl_id" invisible="1"/>
+                    <div class="oe_title">
+                        <h1><field name="name" readonly="1"/></h1>
+                        <h2><field name="title" placeholder="Ex. Fabrication de 10 motos SP-125"/></h2>
+                    </div>
+                    <group>
+                        <group string="Production">
+                            <field name="company_id" groups="base.group_multi_company" readonly="state != 'draft'"/>
+                            <field name="company_id" invisible="1" groups="!base.group_multi_company"/>
+                            <field name="product_id" readonly="state != 'draft'" options="{'no_create': True}"
+                                   domain="[('type', '=', 'consu'), '|', ('company_id', '=', False), ('company_id', '=', company_id)]"/>
+                            <field name="product_qty" readonly="state != 'draft'"/>
+                            <field name="product_uom_id" readonly="1"/>
+                            <field name="bom_id" readonly="state != 'draft'" options="{'no_create': True}"
+                                   domain="[('type', '=', 'normal'), ('product_tmpl_id', '=', product_tmpl_id), '|', ('product_id', '=', False), ('product_id', '=', product_id), '|', ('company_id', '=', False), ('company_id', '=', company_id)]"/>
+                            <field name="warehouse_id" readonly="state != 'draft'" options="{'no_create': True}"
+                                   domain="[('company_id', '=', company_id)]"/>
+                            <field name="picking_type_id" readonly="1"/>
+                        </group>
+                        <group string="Planification">
+                            <field name="responsible_id" widget="many2one_avatar_user"/>
+                            <field name="priority" widget="priority" readonly="state != 'draft'"/>
+                            <field name="date_planned_start" readonly="state != 'draft'"/>
+                            <field name="date_deadline" readonly="state != 'draft'"/>
+                            <field name="qty_done" readonly="1"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Besoins et stock libre" name="requirements">
+                            <button name="action_refresh_requirements" type="object" string="Actualiser les disponibilités" icon="fa-refresh"/>
+                            <field name="requirements_html" nolabel="1" readonly="1"/>
+                        </page>
+                        <page string="Ordres de fabrication" name="productions">
+                            <field name="production_ids" readonly="1">
+                                <list create="0" delete="0">
+                                    <field name="name"/>
+                                    <field name="product_id"/>
+                                    <field name="product_qty"/>
+                                    <field name="product_uom_id"/>
+                                    <field name="date_start"/>
+                                    <field name="state" widget="badge"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Notes" name="notes">
+                            <field name="notes" placeholder="Instructions, contraintes et informations de la campagne…"/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+    <record id="view_campaign_search" model="ir.ui.view">
+        <field name="name">smart.production.campaign.search</field>
+        <field name="model">smart.production.campaign</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="title"/>
+                <field name="product_id"/>
+                <field name="responsible_id"/>
+                <filter name="my_campaigns" string="Mes campagnes" domain="[('responsible_id', '=', uid)]"/>
+                <separator/>
+                <filter name="draft" string="Brouillons" domain="[('state', '=', 'draft')]"/>
+                <filter name="open" string="À traiter" domain="[('state', 'in', ['ready', 'production'])]"/>
+                <filter name="done" string="Terminées" domain="[('state', '=', 'done')]"/>
+                <filter name="archived" string="Archivées" domain="[('active', '=', False)]"/>
+                <group>
+                    <filter name="group_state" string="État" context="{'group_by': 'state'}"/>
+                    <filter name="group_product" string="Produit" context="{'group_by': 'product_id'}"/>
+                    <filter name="group_responsible" string="Responsable" context="{'group_by': 'responsible_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    <record id="action_smart_campaign" model="ir.actions.act_window">
+        <field name="name">Campagnes de production</field>
+        <field name="res_model">smart.production.campaign</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_campaign_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Créez votre première campagne de production.</p>
+            <p>Choisissez un produit, sa nomenclature, une quantité et un entrepôt.</p>
+        </field>
+    </record>
+</odoo>

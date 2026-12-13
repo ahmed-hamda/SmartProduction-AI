@@ -1,0 +1,1656 @@
+{
+  "name": "SmartProduction - Orchestration Production",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Analyse dynamique de la disponibilité du stock\n// Mode : Run Once for All Items\n// ============================================================\n\nconst items = $input.all();\n\nif (!items.length) {\n  throw new Error(\"Aucun composant reçu pour l'analyse du stock.\");\n}\n\nreturn items.map(item => {\n\n  const data = item.json;\n\n  const requiredQty = Number(data.required_qty ?? 0);\n  const freeQty = Number(data.free_qty ?? 0);\n\n  const shortageQty = Math.max(\n    requiredQty - freeQty,\n    0\n  );\n\n  const remainingQty = Math.max(\n    freeQty - requiredQty,\n    0\n  );\n\n  const canProduce = shortageQty === 0;\n\n  return {\n    json: {\n\n      // ------------------------------------------------------\n      // Contexte campagne\n      // ------------------------------------------------------\n\n      event_id:\n        data.event_id,\n\n      campaign_id:\n        data.campaign_id,\n\n      campaign_reference:\n        data.campaign_reference,\n\n      production_qty:\n        data.production_qty,\n\n      final_product_id:\n        data.final_product_id,\n\n      final_product_name:\n        data.final_product_name,\n\n      final_bom_id:\n        data.final_bom_id,\n\n      warehouse_id:\n        data.warehouse_id,\n\n      company_id:\n        data.company_id,\n\n\n      // ------------------------------------------------------\n      // Composant\n      // ------------------------------------------------------\n\n      product_id:\n        Number(data.product_id),\n\n      product_name:\n        data.product_name,\n\n      default_code:\n        data.default_code,\n\n      required_qty:\n        requiredQty,\n\n\n      // ------------------------------------------------------\n      // Stock réel Odoo\n      // ------------------------------------------------------\n\n      qty_available:\n        Number(data.qty_available ?? 0),\n\n      free_qty:\n        freeQty,\n\n      virtual_available:\n        Number(data.virtual_available ?? 0),\n\n\n      // ------------------------------------------------------\n      // Analyse\n      // ------------------------------------------------------\n\n      shortage_qty:\n        shortageQty,\n\n      remaining_qty_after_production:\n        remainingQty,\n\n      stock_status:\n        canProduce\n          ? \"SUFFISANT\"\n          : \"INSUFFISANT\",\n\n      can_produce:\n        canProduce\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        624,
+        80
+      ],
+      "id": "bbaeb850-1813-4dea-830b-da0d41399d39",
+      "name": "Analyser disponibilité stock"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ae00e845-00e1-4e6d-8c7d-e0fec5346481",
+              "leftValue": "={{ $json.all_stock_sufficient }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        928,
+        -96
+      ],
+      "id": "eb2c8239-ca03-45d8-a310-aad081e2e4e7",
+      "name": "Stock suffisant ?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Décision globale dynamique de lancement de production\n// Mode : Run Once for All Items\n// ============================================================\n\nconst items = $input.all();\n\nif (!items || items.length === 0) {\n  throw new Error(\n    \"Aucun composant à analyser.\"\n  );\n}\n\n\n// ============================================================\n// 1. Composants analysés\n// ============================================================\n\nconst components =\n  items.map(item => item.json);\n\n\n// ============================================================\n// 2. Contexte campagne\n// ============================================================\n\nconst firstComponent =\n  components[0];\n\nif (!firstComponent) {\n  throw new Error(\n    \"Impossible de récupérer le contexte de production.\"\n  );\n}\n\n\n// ============================================================\n// 3. Détecter les composants insuffisants\n// ============================================================\n//\n// Un composant n'est considéré comme disponible\n// que si can_produce === true.\n// ============================================================\n\nconst insufficientComponents =\n  components.filter(\n    component =>\n      component.can_produce !== true\n  );\n\n\n// ============================================================\n// 4. Décision globale\n// ============================================================\n\nconst allStockSufficient =\n  insufficientComponents.length === 0;\n\n\n// ============================================================\n// 5. Résultat\n// ============================================================\n\nreturn [\n  {\n    json: {\n\n      // ------------------------------------------------------\n      // Contexte événement / campagne\n      // ------------------------------------------------------\n\n      event_id:\n        firstComponent.event_id ?? null,\n\n      campaign_id:\n        firstComponent.campaign_id ?? null,\n\n      campaign_reference:\n        firstComponent.campaign_reference ?? null,\n\n      production_qty:\n        Number(\n          firstComponent.production_qty ?? 0\n        ),\n\n\n      // ------------------------------------------------------\n      // Produit final\n      // ------------------------------------------------------\n\n      final_product_id:\n        firstComponent.final_product_id ?? null,\n\n      final_product_name:\n        firstComponent.final_product_name ?? null,\n\n      final_bom_id:\n        firstComponent.final_bom_id ?? null,\n\n\n      // ------------------------------------------------------\n      // Contexte Odoo\n      // ------------------------------------------------------\n\n      warehouse_id:\n        firstComponent.warehouse_id ?? null,\n\n      company_id:\n        firstComponent.company_id ?? null,\n\n\n      // ------------------------------------------------------\n      // Décision stock\n      // ------------------------------------------------------\n\n      all_stock_sufficient:\n        allStockSufficient,\n\n      total_components:\n        components.length,\n\n      insufficient_components_count:\n        insufficientComponents.length,\n\n      production_decision:\n        allStockSufficient\n          ? \"PRODUCTION_AUTORISEE\"\n          : \"REAPPROVISIONNEMENT_REQUIS\",\n\n\n      // ------------------------------------------------------\n      // Détail\n      // ------------------------------------------------------\n\n      components:\n        components,\n\n      insufficient_components:\n        insufficientComponents\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        768,
+        -96
+      ],
+      "id": "753d9a7d-7db4-4286-b0b7-b1e60a7bf3bb",
+      "name": "Décision globale production"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Préparation dynamique du réapprovisionnement\n// Branche FALSE de \"Stock suffisant ?\"\n// ============================================================\n\nconst input = $input.first().json;\n\n// ------------------------------------------------------------\n// Vérifications\n// ------------------------------------------------------------\n\nif (!input.insufficient_components) {\n  throw new Error(\n    \"La liste insufficient_components est absente.\"\n  );\n}\n\nif (!Array.isArray(input.insufficient_components)) {\n  throw new Error(\n    \"insufficient_components n'est pas un tableau.\"\n  );\n}\n\n\n// ------------------------------------------------------------\n// Garder uniquement les composants réellement insuffisants\n// ------------------------------------------------------------\n\nconst missingComponents = input.insufficient_components.filter(\n  component => Number(component.shortage_qty ?? 0) > 0\n);\n\n\n// ------------------------------------------------------------\n// Construire les items de réapprovisionnement\n// ------------------------------------------------------------\n\nreturn missingComponents.map(component => ({\n  json: {\n\n    // ========================================================\n    // CONTEXTE ÉVÉNEMENT / CAMPAGNE\n    // ========================================================\n\n    event_id:\n      component.event_id ??\n      input.event_id ??\n      null,\n\n    campaign_id:\n      component.campaign_id ??\n      input.campaign_id ??\n      null,\n\n    campaign_reference:\n      component.campaign_reference ??\n      input.campaign_reference ??\n      null,\n\n    production_qty:\n      Number(\n        component.production_qty ??\n        input.production_qty ??\n        0\n      ),\n\n\n    // ========================================================\n    // PRODUIT FINAL\n    // ========================================================\n\n    final_product_id:\n      component.final_product_id ??\n      input.final_product_id ??\n      null,\n\n    final_product_name:\n      component.final_product_name ??\n      input.final_product_name ??\n      null,\n\n    final_bom_id:\n      component.final_bom_id ??\n      input.final_bom_id ??\n      null,\n\n\n    // ========================================================\n    // CONTEXTE ODOO\n    // ========================================================\n\n    warehouse_id:\n      component.warehouse_id ??\n      input.warehouse_id ??\n      null,\n\n    company_id:\n      component.company_id ??\n      input.company_id ??\n      null,\n\n\n    // ========================================================\n    // COMPOSANT À RÉAPPROVISIONNER\n    // ========================================================\n\n    product_id:\n      Number(component.product_id),\n\n    product_name:\n      component.product_name ?? null,\n\n    default_code:\n      component.default_code ?? null,\n\n    required_qty:\n      Number(component.required_qty ?? 0),\n\n    qty_available:\n      Number(component.qty_available ?? 0),\n\n    free_qty:\n      Number(component.free_qty ?? 0),\n\n    virtual_available:\n      Number(component.virtual_available ?? 0),\n\n    shortage_qty:\n      Number(component.shortage_qty ?? 0),\n\n\n    // ========================================================\n    // RÉAPPROVISIONNEMENT\n    // ========================================================\n\n    replenishment_required:\n      true,\n\n    replenishment_status:\n      \"A_TRAITER\"\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1056,
+        336
+      ],
+      "id": "0222a443-8293-4470-81f2-3b10cf6b3f0a",
+      "name": "Préparer réapprovisionnement"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  {\n    jsonrpc: \"2.0\",\n    method: \"call\",\n    params: {\n      service: \"object\",\n      method: \"execute_kw\",\n      args: [\n        \"YOUR_ODOO_DATABASE\",\n         0,\n        \"YOUR_ODOO_API_KEY\",\n        \"mrp.bom.line\",\n        \"search_read\",\n        [\n          [\n            [\n              \"id\",\n              \"in\",\n              $node[\"Odoo - Chercher BOM composants\"].json.result[0].bom_line_ids\n            ]\n          ]\n        ],\n        {\n          fields: [\n            \"id\",\n            \"bom_id\",\n            \"product_id\",\n            \"product_qty\",\n            \"product_uom_id\"\n          ],\n          order: \"id asc\"\n        }\n      ]\n    },\n    id: 7\n  }\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        720
+      ],
+      "id": "7629faae-fa3b-419d-9883-127b46f0dee2",
+      "name": "Odoo - Lire composants Cadre"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  {\n    jsonrpc: \"2.0\",\n    method: \"call\",\n    params: {\n      service: \"object\",\n      method: \"execute_kw\",\n      args: [\n        \"YOUR_ODOO_DATABASE\",\n         0,\n        \"YOUR_ODOO_API_KEY\",\n        \"product.product\",\n        \"search_read\",\n        [\n          [\n            [\n              \"id\",\n              \"=\",\n              $node[\"Odoo - Lire composants Cadre\"].json.result[0].product_id[0]\n            ]\n          ]\n        ],\n        {\n          fields: [\n            \"id\",\n            \"name\",\n            \"default_code\",\n            \"qty_available\",\n            \"free_qty\",\n            \"virtual_available\"\n          ],\n          limit: 1\n        }\n      ]\n    },\n    id: 8\n  }\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1072,
+        720
+      ],
+      "id": "2763d502-bbe6-4b92-a7ff-847b6ced972a",
+      "name": "Odoo - Lire stock Tube acier"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Analyse dynamique du stock de matière première du Cadre\n// Mode : Run Once for All Items\n// ============================================================\n\n\n// ============================================================\n// 1. CONTEXTE CAMPAGNE\n// ============================================================\n\nconst campaignContext =\n  $node[\"Contexte campagne\"].json;\n\nif (!campaignContext) {\n  throw new Error(\n    \"Impossible de récupérer le contexte de la campagne.\"\n  );\n}\n\nconst productionQty =\n  Number(campaignContext.production_qty ?? 0);\n\nif (!Number.isFinite(productionQty) || productionQty <= 0) {\n  throw new Error(\n    \"Quantité de production invalide.\"\n  );\n}\n\n\n// ============================================================\n// 2. RÉCUPÉRER LE BESOIN EN CADRES\n// ============================================================\n//\n// On cherche le Cadre moto dans les composants insuffisants.\n//\n// product_id = 13 correspond actuellement au Cadre moto.\n// Ce paramètre reste spécifique à notre scénario SP-125,\n// mais la quantité n'est plus codée en dur.\n// ============================================================\n\nconst FRAME_PRODUCT_ID = 13;\n\nconst replenishmentItems =\n  $items(\"Préparer réapprovisionnement\");\n\nconst frameItem =\n  replenishmentItems.find(\n    item =>\n      Number(item.json.product_id) === FRAME_PRODUCT_ID\n  );\n\nif (!frameItem) {\n  throw new Error(\n    \"Le besoin de fabrication du Cadre moto est introuvable.\"\n  );\n}\n\n\n// Quantité de cadres réellement manquante\nconst requiredFrames =\n  Number(frameItem.json.shortage_qty ?? 0);\n\nif (requiredFrames <= 0) {\n  throw new Error(\n    \"Aucun cadre ne doit être fabriqué.\"\n  );\n}\n\n\n// ============================================================\n// 3. RÉCUPÉRER DYNAMIQUEMENT LA BOM DU CADRE\n// ============================================================\n\nconst bomResponse =\n  $node[\"Odoo - Chercher BOM composants\"].json;\n\nif (\n  !bomResponse ||\n  !Array.isArray(bomResponse.result) ||\n  bomResponse.result.length === 0\n) {\n  throw new Error(\n    \"Impossible de récupérer la nomenclature du Cadre.\"\n  );\n}\n\nconst frameBom =\n  bomResponse.result[0];\n\nconst frameBomId =\n  Number(frameBom.id);\n\nconst frameBomQty =\n  Number(frameBom.product_qty ?? 1);\n\nif (\n  !Number.isFinite(frameBomQty) ||\n  frameBomQty <= 0\n) {\n  throw new Error(\n    \"Quantité de référence de la BOM Cadre invalide.\"\n  );\n}\n\n\n// ============================================================\n// 4. RÉCUPÉRER DYNAMIQUEMENT LE COMPOSANT DE LA BOM\n// ============================================================\n\nconst bomLineResponse =\n  $node[\"Odoo - Lire composants Cadre\"].json;\n\nif (\n  !bomLineResponse ||\n  !Array.isArray(bomLineResponse.result) ||\n  bomLineResponse.result.length === 0\n) {\n  throw new Error(\n    \"Impossible de récupérer les composants du Cadre.\"\n  );\n}\n\nconst tubeBomLine =\n  bomLineResponse.result[0];\n\n\n// Produit matière première\nconst tubeProductId =\n  Number(\n    Array.isArray(tubeBomLine.product_id)\n      ? tubeBomLine.product_id[0]\n      : tubeBomLine.product_id\n  );\n\n\n// Quantité de matière dans la BOM\nconst tubeQtyInBom =\n  Number(tubeBomLine.product_qty ?? 0);\n\nif (\n  !Number.isFinite(tubeQtyInBom) ||\n  tubeQtyInBom <= 0\n) {\n  throw new Error(\n    \"Quantité de Tube acier dans la BOM invalide.\"\n  );\n}\n\n\n// ============================================================\n// 5. CALCULER LE BESOIN PAR CADRE\n// ============================================================\n//\n// Exemple actuel :\n// BOM Cadre = 1 cadre\n// Ligne Tube = 4 tubes\n//\n// tubesPerFrame = 4 / 1 = 4\n// ============================================================\n\nconst tubesPerFrame =\n  tubeQtyInBom / frameBomQty;\n\n\n// Besoin total réel en tubes\nconst requiredTubes =\n  requiredFrames * tubesPerFrame;\n\n\n// ============================================================\n// 6. RÉCUPÉRER LE STOCK RÉEL DU TUBE\n// ============================================================\n\nconst inputs = $input.all();\n\nlet tubeStock = null;\n\nfor (const item of inputs) {\n\n  const data = item.json;\n\n  // Réponse JSON-RPC Odoo\n  if (\n    data &&\n    Array.isArray(data.result)\n  ) {\n\n    tubeStock =\n      data.result.find(\n        product =>\n          Number(product.id) === tubeProductId\n      );\n\n    if (tubeStock) {\n      break;\n    }\n  }\n\n\n  // Produit déjà normalisé\n  if (\n    data &&\n    Number(data.id) === tubeProductId\n  ) {\n\n    tubeStock = data;\n    break;\n  }\n}\n\n\n// ============================================================\n// 7. VÉRIFICATION\n// ============================================================\n\nif (!tubeStock) {\n  throw new Error(\n    \"Impossible de récupérer le stock de la matière première.\"\n  );\n}\n\n\n// ============================================================\n// 8. STOCK ODOO\n// ============================================================\n\nconst freeQty =\n  Number(tubeStock.free_qty ?? 0);\n\nconst qtyAvailable =\n  Number(tubeStock.qty_available ?? 0);\n\nconst virtualAvailable =\n  Number(tubeStock.virtual_available ?? 0);\n\n\n// ============================================================\n// 9. ANALYSE DU MANQUE\n// ============================================================\n\nconst shortageQty =\n  Math.max(\n    requiredTubes - freeQty,\n    0\n  );\n\nconst canProduceFrames =\n  shortageQty === 0;\n\n\n// ============================================================\n// 10. RÉSULTAT\n// ============================================================\n\nreturn [\n  {\n    json: {\n\n      // ------------------------------------------------------\n      // Contexte campagne\n      // ------------------------------------------------------\n\n      event_id:\n        campaignContext.event_id ?? null,\n\n      campaign_id:\n        campaignContext.campaign_id ?? null,\n\n      campaign_reference:\n        campaignContext.campaign_reference ?? null,\n\n      production_qty:\n        productionQty,\n\n      final_product_id:\n        campaignContext.product_id ?? null,\n\n      final_product_name:\n        campaignContext.product_name ?? null,\n\n      final_bom_id:\n        campaignContext.bom_id ?? null,\n\n      warehouse_id:\n        campaignContext.warehouse_id ?? null,\n\n      company_id:\n        campaignContext.company_id ?? null,\n\n\n      // ------------------------------------------------------\n      // Cadre\n      // ------------------------------------------------------\n\n      frame_product_id:\n        FRAME_PRODUCT_ID,\n\n      frame_bom_id:\n        frameBomId,\n\n      required_frames:\n        requiredFrames,\n\n\n      // ------------------------------------------------------\n      // Matière première\n      // ------------------------------------------------------\n\n      product_id:\n        tubeProductId,\n\n      product_name:\n        tubeStock.name ?? null,\n\n      default_code:\n        tubeStock.default_code ?? null,\n\n      tubes_per_frame:\n        tubesPerFrame,\n\n      required_qty:\n        requiredTubes,\n\n\n      // ------------------------------------------------------\n      // Stock réel\n      // ------------------------------------------------------\n\n      qty_available:\n        qtyAvailable,\n\n      free_qty:\n        freeQty,\n\n      virtual_available:\n        virtualAvailable,\n\n\n      // ------------------------------------------------------\n      // Analyse\n      // ------------------------------------------------------\n\n      shortage_qty:\n        shortageQty,\n\n      stock_status:\n        canProduceFrames\n          ? \"SUFFISANT\"\n          : \"INSUFFISANT\",\n\n      can_produce_frames:\n        canProduceFrames,\n\n      action:\n        canProduceFrames\n          ? \"FABRIQUER_CADRES\"\n          : \"ACHETER_TUBES\"\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        720
+      ],
+      "id": "fe35556d-7df4-4a31-b166-8dea62353621",
+      "name": "Analyser stock Tube acier"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Préparation dynamique de l'achat de matière première\n// Branche FALSE : stock matière première insuffisant\n// Mode : Run Once for All Items\n// ============================================================\n\nconst item = $input.first().json;\n\nif (!item) {\n  throw new Error(\"Aucune donnée reçue.\");\n}\n\n\n// ============================================================\n// 1. Quantité réellement manquante\n// ============================================================\n\nconst shortageQty =\n  Number(item.shortage_qty ?? 0);\n\nif (\n  !Number.isFinite(shortageQty) ||\n  shortageQty <= 0\n) {\n  return [];\n}\n\n\n// ============================================================\n// 2. Quantité totale nécessaire\n// ============================================================\n\nconst requiredQty =\n  Number(item.required_qty ?? 0);\n\nconst freeQty =\n  Number(item.free_qty ?? 0);\n\n\n// ============================================================\n// 3. Préparation achat\n// ============================================================\n\nreturn [\n  {\n    json: {\n\n      // ------------------------------------------------------\n      // Contexte campagne\n      // ------------------------------------------------------\n\n      event_id:\n        item.event_id ?? null,\n\n      campaign_id:\n        item.campaign_id ?? null,\n\n      campaign_reference:\n        item.campaign_reference ?? null,\n\n      production_qty:\n        Number(item.production_qty ?? 0),\n\n      final_product_id:\n        item.final_product_id ?? null,\n\n      final_product_name:\n        item.final_product_name ?? null,\n\n      final_bom_id:\n        item.final_bom_id ?? null,\n\n      warehouse_id:\n        item.warehouse_id ?? null,\n\n      company_id:\n        item.company_id ?? null,\n\n\n      // ------------------------------------------------------\n      // Cadres à fabriquer\n      // ------------------------------------------------------\n\n      required_frames:\n        Number(item.required_frames ?? 0),\n\n      frame_product_id:\n        item.frame_product_id ?? null,\n\n      frame_bom_id:\n        item.frame_bom_id ?? null,\n\n\n      // ------------------------------------------------------\n      // Matière première à acheter\n      // ------------------------------------------------------\n\n      product_id:\n        Number(item.product_id),\n\n      product_name:\n        item.product_name ?? null,\n\n      default_code:\n        item.default_code ?? null,\n\n      required_qty:\n        requiredQty,\n\n      free_qty:\n        freeQty,\n\n      shortage_qty:\n        shortageQty,\n\n      purchase_qty:\n        shortageQty,\n\n\n      // ------------------------------------------------------\n      // Informations achat\n      // ------------------------------------------------------\n\n      purchase_reason:\n        \"RUPTURE_MATIERE_PREMIERE\",\n\n      purchase_status:\n        \"A_PREPARER\",\n\n      source:\n        \"FABRICATION_CADRE\"\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1504,
+        288
+      ],
+      "id": "5e120bfe-549b-49a9-9ba0-ed97cea8e347",
+      "name": "Préparer achat Tube acier"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "b36b32ae-e56c-462a-9040-65c122382d18",
+              "leftValue": "={{ $json.can_produce_frames }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1408,
+        640
+      ],
+      "id": "1f2681a4-dd97-43b8-90dd-adb3ca7cdd51",
+      "name": "Tube disponible ?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Préparer les composants achetés directement\n// Exclut les composants fabriqués en interne\n// ============================================================\n\nconst items = $input.all();\n\n// Cadre moto : fabriqué en interne\nconst INTERNAL_MANUFACTURING_PRODUCT_IDS = [13];\n\nconst output = [];\n\nfor (const item of items) {\n\n  const data = item.json;\n\n  const productId = Number(data.product_id);\n  const shortageQty = Number(data.shortage_qty ?? 0);\n\n  // ---------------------------------------------------------- \n  // Ignorer les composants fabriqués en interne\n  // ----------------------------------------------------------\n\n  if (INTERNAL_MANUFACTURING_PRODUCT_IDS.includes(productId)) {\n    continue;\n  }\n\n  // Aucun achat nécessaire\n  if (shortageQty <= 0) {\n    continue;\n  }\n\n  output.push({\n    json: {\n\n      // ======================================================\n      // CONTEXTE CAMPAGNE\n      // ======================================================\n\n      event_id:\n        data.event_id ?? null,\n\n      campaign_id:\n        data.campaign_id ?? null,\n\n      campaign_reference:\n        data.campaign_reference ?? null,\n\n      production_qty:\n        Number(data.production_qty ?? 0),\n\n      final_product_id:\n        data.final_product_id ?? null,\n\n      final_product_name:\n        data.final_product_name ?? null,\n\n      final_bom_id:\n        data.final_bom_id ?? null,\n\n      warehouse_id:\n        data.warehouse_id ?? null,\n\n      company_id:\n        data.company_id ?? null,\n\n\n      // ======================================================\n      // COMPOSANT À ACHETER\n      // ======================================================\n\n      product_id:\n        productId,\n\n      product_name:\n        data.product_name ?? null,\n\n      default_code:\n        data.default_code ?? null,\n\n      required_qty:\n        Number(data.required_qty ?? 0),\n\n      free_qty:\n        Number(data.free_qty ?? 0),\n\n      shortage_qty:\n        shortageQty,\n\n      purchase_qty:\n        shortageQty,\n\n      uom_id:\n        data.uom_id ?? null,\n\n      uom_name:\n        data.uom_name ?? null,\n\n\n      // ======================================================\n      // ACHAT\n      // ======================================================\n\n      purchase_reason:\n        \"RUPTURE_COMPOSANT\",\n\n      purchase_status:\n        \"A_PREPARER\",\n\n      source:\n        \"ASSEMBLAGE_MOTO\"\n    }\n  });\n}\n\n// Important :\n// ne pas générer d'erreur si aucun composant direct n'est à acheter.\n// La branche de fabrication interne peut quand même continuer.\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1296,
+        64
+      ],
+      "id": "fc397966-35bf-4983-ad10-129da9e366ea",
+      "name": "Préparer achats directs"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1600,
+        80
+      ],
+      "id": "6ec58a68-ecf6-4048-9121-428b06611bd2",
+      "name": "Fusion achats fournisseur"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Préparation dynamique des demandes d'achat fournisseur\n// Mode : Run Once for All Items\n// ============================================================\n\nconst items = $input.all();\n\nif (!items || items.length === 0) {\n  throw new Error(\"Aucun produit à acheter.\");\n}\n\nconst output = [];\n\nfor (const item of items) {\n\n  const data = item.json;\n\n  const purchaseQty =\n    Number(data.purchase_qty ?? 0);\n\n  if (\n    !Number.isFinite(purchaseQty) ||\n    purchaseQty <= 0\n  ) {\n    continue;\n  }\n\n  output.push({\n    json: {\n\n      // ======================================================\n      // CONTEXTE CAMPAGNE\n      // ======================================================\n\n      event_id:\n        data.event_id ?? null,\n\n      campaign_id:\n        data.campaign_id ?? null,\n\n      campaign_reference:\n        data.campaign_reference ?? null,\n\n      production_qty:\n        Number(data.production_qty ?? 0),\n\n      final_product_id:\n        data.final_product_id ?? null,\n\n      final_product_name:\n        data.final_product_name ?? null,\n\n      final_bom_id:\n        data.final_bom_id ?? null,\n\n      warehouse_id:\n        data.warehouse_id ?? null,\n\n      company_id:\n        data.company_id ?? null,\n\n\n      // ======================================================\n      // PRODUIT À ACHETER\n      // ======================================================\n\n      product_id:\n        Number(data.product_id),\n\n      product_name:\n        data.product_name ?? null,\n\n      default_code:\n        data.default_code ?? null,\n\n      purchase_qty:\n        purchaseQty,\n\n      uom_id:\n        data.uom_id ?? null,\n\n      uom_name:\n        data.uom_name ?? null,\n\n\n      // ======================================================\n      // ORIGINE DU BESOIN\n      // ======================================================\n\n      source:\n        data.source ?? null,\n\n      purchase_reason:\n        data.purchase_reason ?? null,\n\n      required_frames:\n        Number(data.required_frames ?? 0),\n\n\n      // ======================================================\n      // RFQ\n      // ======================================================\n\n      rfq_required:\n        true,\n\n      rfq_status:\n        \"A_CREER\",\n\n      supplier_selection_status:\n        \"EN_ATTENTE\"\n    }\n  });\n}\n\nif (output.length === 0) {\n  throw new Error(\n    \"Aucune ligne d'achat valide à préparer.\"\n  );\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1968,
+        80
+      ],
+      "id": "c83ece0f-9f92-42b4-bfeb-49b1dce9a98d",
+      "name": "Préparer RFQ fournisseurs"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  {\n    jsonrpc: \"2.0\",\n    method: \"call\",\n    params: {\n      service: \"object\",\n      method: \"execute_kw\",\n      args: [\n        \"YOUR_ODOO_DATABASE\",\n         0,\n        \"YOUR_ODOO_API_KEY\",\n        \"product.product\",\n        \"search_read\",\n        [\n          [\n            [\n              \"id\",\n              \"in\",\n              [\n                ...new Set(\n                  $items(\"Préparer RFQ fournisseurs\")\n                    .map(item => Number(item.json.product_id))\n                    .filter(id => Number.isFinite(id))\n                )\n              ]\n            ]\n          ]\n        ],\n        {\n          fields: [\n            \"id\",\n            \"name\",\n            \"default_code\",\n            \"product_tmpl_id\"\n          ],\n          order: \"id asc\"\n        }\n      ]\n    },\n    id: 9\n  }\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2144,
+        80
+      ],
+      "id": "57692a5e-7426-44e3-8e58-07b65430cac9",
+      "name": "Odoo - Lire produits achats",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  {\n    jsonrpc: \"2.0\",\n    method: \"call\",\n    params: {\n      service: \"object\",\n      method: \"execute_kw\",\n      args: [\n        \"YOUR_ODOO_DATABASE\",\n         0,\n        \"YOUR_ODOO_API_KEY\",\n        \"product.supplierinfo\",\n        \"search_read\",\n        [\n          [\n            [\n              \"product_tmpl_id\",\n              \"in\",\n              [\n                ...new Set(\n                  ($items(\"Odoo - Lire produits achats\")[0].json.result ?? [])\n                    .map(product => {\n                      const tmpl = product.product_tmpl_id;\n\n                      return Array.isArray(tmpl)\n                        ? Number(tmpl[0])\n                        : Number(tmpl);\n                    })\n                    .filter(id => Number.isFinite(id))\n                )\n              ]\n            ]\n          ]\n        ],\n        {\n          fields: [\n            \"id\",\n            \"partner_id\",\n            \"product_tmpl_id\",\n            \"product_id\",\n            \"min_qty\",\n            \"price\",\n            \"delay\",\n            \"currency_id\",\n            \"sequence\"\n          ],\n          order: \"product_tmpl_id asc, sequence asc, price asc\"\n        }\n      ]\n    },\n    id: 10\n  }\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2368,
+        80
+      ],
+      "id": "43b1c102-8ebf-4291-bcdb-81ccd3c6623b",
+      "name": "Odoo - Lire fournisseurs produits",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Normalisation dynamique des offres fournisseurs Odoo\n// Mode : Run Once for All Items\n// ============================================================\n\n\n// ============================================================\n// 1. LIGNES D'ACHAT DE LA CAMPAGNE\n// ============================================================\n\nconst purchaseItems =\n  $items(\"Préparer RFQ fournisseurs\");\n\nif (!purchaseItems || purchaseItems.length === 0) {\n  throw new Error(\n    \"Aucune ligne d'achat provenant de Préparer RFQ fournisseurs.\"\n  );\n}\n\n\n// ============================================================\n// 2. PRODUITS ODOO ET LEURS TEMPLATES\n// ============================================================\n\nconst productReadItems =\n  $items(\"Odoo - Lire produits achats\");\n\nlet products = [];\n\nfor (const item of productReadItems) {\n\n  if (Array.isArray(item.json?.result)) {\n    products.push(...item.json.result);\n  }\n\n}\n\nif (products.length === 0) {\n  throw new Error(\n    \"Impossible de récupérer les produits Odoo à acheter.\"\n  );\n}\n\n\n// ============================================================\n// 3. MAP : product_id -> product_template_id\n// ============================================================\n\nconst productToTemplate = new Map();\n\nfor (const product of products) {\n\n  const productId =\n    Number(product.id);\n\n  const templateId =\n    Array.isArray(product.product_tmpl_id)\n      ? Number(product.product_tmpl_id[0])\n      : Number(product.product_tmpl_id);\n\n  if (\n    Number.isFinite(productId) &&\n    Number.isFinite(templateId)\n  ) {\n    productToTemplate.set(\n      productId,\n      templateId\n    );\n  }\n}\n\n\n// ============================================================\n// 4. MAP DES BESOINS D'ACHAT\n// ============================================================\n\nconst purchaseByProductId = new Map();\n\nfor (const item of purchaseItems) {\n\n  const data = item.json;\n\n  const productId =\n    Number(data.product_id);\n\n  if (!Number.isFinite(productId)) {\n    continue;\n  }\n\n  purchaseByProductId.set(\n    productId,\n    data\n  );\n}\n\n\n// ============================================================\n// 5. RÉCUPÉRER LES OFFRES FOURNISSEURS\n// ============================================================\n\nconst inputs = $input.all();\n\nconst offers = [];\n\nfor (const item of inputs) {\n\n  const data = item.json;\n\n  if (\n    !data ||\n    !Array.isArray(data.result)\n  ) {\n    continue;\n  }\n\n\n  for (const supplier of data.result) {\n\n    // --------------------------------------------------------\n    // Fournisseur\n    // --------------------------------------------------------\n\n    const supplierId =\n      Array.isArray(supplier.partner_id)\n        ? Number(supplier.partner_id[0])\n        : Number(supplier.partner_id);\n\n    const supplierName =\n      Array.isArray(supplier.partner_id)\n        ? supplier.partner_id[1]\n        : null;\n\n\n    // --------------------------------------------------------\n    // Template produit\n    // --------------------------------------------------------\n\n    const templateId =\n      Array.isArray(supplier.product_tmpl_id)\n        ? Number(supplier.product_tmpl_id[0])\n        : Number(supplier.product_tmpl_id);\n\n    const templateName =\n      Array.isArray(supplier.product_tmpl_id)\n        ? supplier.product_tmpl_id[1]\n        : null;\n\n\n    // --------------------------------------------------------\n    // Variante spécifique éventuelle\n    // --------------------------------------------------------\n\n    let supplierVariantId = null;\n\n    if (\n      supplier.product_id !== false &&\n      supplier.product_id !== null &&\n      supplier.product_id !== undefined\n    ) {\n\n      supplierVariantId =\n        Array.isArray(supplier.product_id)\n          ? Number(supplier.product_id[0])\n          : Number(supplier.product_id);\n\n    }\n\n\n    // ========================================================\n    // 6. RETROUVER LE PRODUIT À ACHETER\n    // ========================================================\n\n    let purchaseProductId = null;\n\n\n    // Cas 1 :\n    // Offre fournisseur liée à une variante précise\n    if (\n      Number.isFinite(supplierVariantId) &&\n      purchaseByProductId.has(supplierVariantId)\n    ) {\n\n      purchaseProductId =\n        supplierVariantId;\n\n    } else {\n\n      // Cas 2 :\n      // Offre fournisseur définie au niveau du template\n      for (\n        const [productId, productTemplateId]\n        of productToTemplate.entries()\n      ) {\n\n        if (\n          productTemplateId === templateId &&\n          purchaseByProductId.has(productId)\n        ) {\n\n          purchaseProductId =\n            productId;\n\n          break;\n        }\n      }\n    }\n\n\n    // Cette offre ne correspond à aucun achat actuel\n    if (purchaseProductId === null) {\n      continue;\n    }\n\n\n    const purchase =\n      purchaseByProductId.get(\n        purchaseProductId\n      );\n\n\n    // ========================================================\n    // 7. DEVISE\n    // ========================================================\n\n    const currencyId =\n      Array.isArray(supplier.currency_id)\n        ? Number(supplier.currency_id[0])\n        : Number(supplier.currency_id);\n\n    const currencyName =\n      Array.isArray(supplier.currency_id)\n        ? supplier.currency_id[1]\n        : null;\n\n\n    // ========================================================\n    // 8. OFFRE NORMALISÉE\n    // ========================================================\n\n    offers.push({\n      json: {\n\n        // ----------------------------------------------------\n        // Contexte campagne\n        // ----------------------------------------------------\n\n        event_id:\n          purchase.event_id ?? null,\n\n        campaign_id:\n          purchase.campaign_id ?? null,\n\n        campaign_reference:\n          purchase.campaign_reference ?? null,\n\n        production_qty:\n          Number(purchase.production_qty ?? 0),\n\n        final_product_id:\n          purchase.final_product_id ?? null,\n\n        final_product_name:\n          purchase.final_product_name ?? null,\n\n        final_bom_id:\n          purchase.final_bom_id ?? null,\n\n        warehouse_id:\n          purchase.warehouse_id ?? null,\n\n        company_id:\n          purchase.company_id ?? null,\n\n\n        // ----------------------------------------------------\n        // Produit à acheter\n        // ----------------------------------------------------\n\n        product_id:\n          purchaseProductId,\n\n        product_name:\n          purchase.product_name ?? templateName,\n\n        default_code:\n          purchase.default_code ?? null,\n\n        product_template_id:\n          templateId,\n\n        supplier_product_variant_id:\n          Number.isFinite(supplierVariantId)\n            ? supplierVariantId\n            : null,\n\n        purchase_qty:\n          Number(purchase.purchase_qty ?? 0),\n\n        source:\n          purchase.source ?? null,\n\n        purchase_reason:\n          purchase.purchase_reason ?? null,\n\n\n        // ----------------------------------------------------\n        // Fournisseur\n        // ----------------------------------------------------\n\n        supplierinfo_id:\n          Number(supplier.id),\n\n        supplier_id:\n          supplierId,\n\n        supplier_name:\n          supplierName,\n\n\n        // ----------------------------------------------------\n        // Offre\n        // ----------------------------------------------------\n\n        min_qty:\n          Number(supplier.min_qty ?? 0),\n\n        unit_price:\n          Number(supplier.price ?? 0),\n\n        delay_days:\n          Number(supplier.delay ?? 0),\n\n        currency_id:\n          currencyId,\n\n        currency:\n          currencyName,\n\n        sequence:\n          Number(supplier.sequence ?? 0)\n      }\n    });\n\n  }\n}\n\n\n// ============================================================\n// 9. VÉRIFICATION\n// ============================================================\n\nif (offers.length === 0) {\n  throw new Error(\n    \"Aucune offre fournisseur correspondant aux produits à acheter.\"\n  );\n}\n\n\n// ============================================================\n// 10. RETOUR\n// ============================================================\n\nreturn offers;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1808,
+        304
+      ],
+      "id": "2f6e251d-c5da-4d84-9a43-f89130af8db7",
+      "name": "Normaliser offres fournisseurs"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Calcul dynamique du coût total des offres fournisseurs\n// Mode : Run Once for All Items\n// ============================================================\n\nconst items = $input.all();\n\nif (!items || items.length === 0) {\n  throw new Error(\n    \"Aucune offre fournisseur reçue.\"\n  );\n}\n\nconst output = [];\n\nfor (const item of items) {\n\n  const offer = item.json;\n\n  // ==========================================================\n  // 1. Quantité réellement nécessaire pour la campagne\n  // ==========================================================\n\n  const requestedQty =\n    Number(offer.purchase_qty ?? 0);\n\n  if (\n    !Number.isFinite(requestedQty) ||\n    requestedQty <= 0\n  ) {\n    continue;\n  }\n\n\n  // ==========================================================\n  // 2. Quantité minimale imposée par le fournisseur\n  // ==========================================================\n\n  const minQty =\n    Number(offer.min_qty ?? 0);\n\n\n  // ==========================================================\n  // 3. Quantité réellement commandée\n  // ==========================================================\n  //\n  // Exemple :\n  // besoin = 6\n  // min fournisseur = 10\n  // => commande = 10\n  //\n  // besoin = 12\n  // min fournisseur = 5\n  // => commande = 12\n  // ==========================================================\n\n  const orderQty =\n    Math.max(\n      requestedQty,\n      minQty\n    );\n\n\n  // ==========================================================\n  // 4. Prix unitaire fournisseur\n  // ==========================================================\n\n  const unitPrice =\n    Number(offer.unit_price ?? 0);\n\n  if (\n    !Number.isFinite(unitPrice) ||\n    unitPrice < 0\n  ) {\n    continue;\n  }\n\n\n  // ==========================================================\n  // 5. Calcul du coût total\n  // ==========================================================\n\n  const totalCost =\n    orderQty * unitPrice;\n\n\n  // ==========================================================\n  // 6. Résultat\n  // ==========================================================\n\n  output.push({\n    json: {\n\n      // Conserver toutes les informations précédentes\n      ...offer,\n\n      requested_qty:\n        requestedQty,\n\n      order_qty:\n        orderQty,\n\n      unit_price:\n        unitPrice,\n\n      total_cost:\n        totalCost,\n\n      offer_status:\n        \"A_EVALUER\"\n    }\n  });\n}\n\n\n// ============================================================\n// Vérification\n// ============================================================\n\nif (output.length === 0) {\n  throw new Error(\n    \"Aucune offre fournisseur exploitable.\"\n  );\n}\n\n\n// ============================================================\n// Retour\n// ============================================================\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1984,
+        304
+      ],
+      "id": "b5f8b257-4fdf-422e-8ce6-6a8573caf900",
+      "name": "Calculer coût offres"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Classement fournisseurs PAR PRODUIT\n// Mode : Run Once for All Items\n// ============================================================\n\nconst items = $input.all();\n\nif (!items || items.length === 0) {\n  throw new Error(\"Aucune offre fournisseur à classer.\");\n}\n\nconst offers = items.map(item => item.json);\n\n\n// ============================================================\n// 1. Regrouper les offres par produit\n// ============================================================\n\nconst groups = new Map();\n\nfor (const offer of offers) {\n\n  const templateId = Number(offer.product_template_id);\n\n  if (!Number.isFinite(templateId)) {\n    throw new Error(\n      `product_template_id invalide pour ${offer.product_name ?? \"produit inconnu\"}`\n    );\n  }\n\n  if (!groups.has(templateId)) {\n    groups.set(templateId, []);\n  }\n\n  groups.get(templateId).push(offer);\n}\n\n\n// ============================================================\n// 2. Classer les fournisseurs de chaque produit\n// ============================================================\n\nconst output = [];\n\nfor (const [templateId, productOffers] of groups.entries()) {\n\n  // ----------------------------------------------------------\n  // Cas : un seul fournisseur\n  // ----------------------------------------------------------\n\n  if (productOffers.length === 1) {\n\n    const offer = productOffers[0];\n\n    output.push({\n      json: {\n        ...offer,\n\n        offers_for_product: 1,\n\n        price_score: 100,\n        delay_score: 100,\n        priority_score: 100,\n\n        final_score: 100,\n\n        supplier_rank: 1,\n\n        recommended: true,\n\n        selection_status: \"RECOMMANDE\"\n      }\n    });\n\n    continue;\n  }\n\n\n  // ----------------------------------------------------------\n  // Cas : plusieurs fournisseurs\n  // ----------------------------------------------------------\n\n  const costs = productOffers.map(\n    offer => Number(offer.total_cost ?? 0)\n  );\n\n  const delays = productOffers.map(\n    offer => Number(offer.delay_days ?? 0)\n  );\n\n  const sequences = productOffers.map(\n    offer => Number(offer.sequence ?? 1)\n  );\n\n  const minCost = Math.min(...costs);\n  const maxCost = Math.max(...costs);\n\n  const minDelay = Math.min(...delays);\n  const maxDelay = Math.max(...delays);\n\n  const minSequence = Math.min(...sequences);\n  const maxSequence = Math.max(...sequences);\n\n\n  const ranked = productOffers.map(offer => {\n\n    const totalCost =\n      Number(offer.total_cost ?? 0);\n\n    const delay =\n      Number(offer.delay_days ?? 0);\n\n    const sequence =\n      Number(offer.sequence ?? 1);\n\n\n    const priceScore =\n      maxCost === minCost\n        ? 100\n        : ((maxCost - totalCost) /\n           (maxCost - minCost)) * 100;\n\n\n    const delayScore =\n      maxDelay === minDelay\n        ? 100\n        : ((maxDelay - delay) /\n           (maxDelay - minDelay)) * 100;\n\n\n    const priorityScore =\n      maxSequence === minSequence\n        ? 100\n        : ((maxSequence - sequence) /\n           (maxSequence - minSequence)) * 100;\n\n\n    const finalScore =\n      priceScore * 0.60 +\n      delayScore * 0.30 +\n      priorityScore * 0.10;\n\n\n    return {\n      ...offer,\n\n      offers_for_product:\n        productOffers.length,\n\n      price_score:\n        Number(priceScore.toFixed(2)),\n\n      delay_score:\n        Number(delayScore.toFixed(2)),\n\n      priority_score:\n        Number(priorityScore.toFixed(2)),\n\n      final_score:\n        Number(finalScore.toFixed(2))\n    };\n  });\n\n\n  // ----------------------------------------------------------\n  // Trier du meilleur au moins bon\n  // ----------------------------------------------------------\n\n  ranked.sort((a, b) => {\n\n    if (b.final_score !== a.final_score) {\n      return b.final_score - a.final_score;\n    }\n\n    if (a.total_cost !== b.total_cost) {\n      return a.total_cost - b.total_cost;\n    }\n\n    return a.delay_days - b.delay_days;\n  });\n\n\n  // ----------------------------------------------------------\n  // Ajouter rang et recommandation\n  // ----------------------------------------------------------\n\n  ranked.forEach((offer, index) => {\n\n    output.push({\n      json: {\n        ...offer,\n\n        supplier_rank:\n          index + 1,\n\n        recommended:\n          index === 0,\n\n        selection_status:\n          index === 0\n            ? \"RECOMMANDE\"\n            : \"ALTERNATIVE\"\n      }\n    });\n\n  });\n\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        304
+      ],
+      "id": "bca2a8d0-54e8-43d6-bbca-c3bc886f38ac",
+      "name": "Classer offres fournisseurs"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Préparation dynamique des RFQ Odoo\n// 1 RFQ par fournisseur\n//\n// Entrée : 1 item n8n par offre fournisseur\n// Sortie : 1 item n8n par fournisseur retenu\n//\n// Mode : Run Once for All Items\n// ============================================================\n\n\n// ============================================================\n// 1. Lire toutes les offres\n// ============================================================\n\nconst inputItems = $input.all();\n\nif (!inputItems || inputItems.length === 0) {\n  throw new Error(\n    \"Aucune offre fournisseur reçue.\"\n  );\n}\n\n\nconst offers =\n  inputItems.map(item => item.json);\n\n\n// ============================================================\n// 2. Conserver uniquement les offres recommandées\n// ============================================================\n\nconst selectedOffers =\n  offers.filter(offer =>\n    offer.recommended === true ||\n    offer.selected === true ||\n    offer.selection_status === \"RECOMMANDE\"\n  );\n\n\nif (selectedOffers.length === 0) {\n  throw new Error(\n    \"Aucune offre fournisseur sélectionnée ou recommandée.\"\n  );\n}\n\n\n// ============================================================\n// 3. Contexte campagne\n// ============================================================\n\nconst context =\n  selectedOffers[0];\n\nconst campaignId =\n  Number(context.campaign_id);\n\n\nif (\n  !Number.isInteger(campaignId) ||\n  campaignId <= 0\n) {\n  throw new Error(\n    \"campaign_id absent ou invalide.\"\n  );\n}\n\n\n// ============================================================\n// 4. Regrouper les offres par fournisseur\n// ============================================================\n\nconst suppliers = new Map();\n\n\nfor (const offer of selectedOffers) {\n\n  const supplierId =\n    Number(\n      offer.supplier_id ??\n      offer.partner_id ??\n      offer.vendor_id\n    );\n\n  const productId =\n    Number(offer.product_id);\n\n  const templateId =\n    Number(\n      offer.product_template_id ??\n      offer.product_tmpl_id\n    );\n\n  const quantity =\n    Number(\n      offer.order_qty ??\n      offer.purchase_qty ??\n      offer.requested_qty ??\n      0\n    );\n\n  const unitPrice =\n    Number(\n      offer.unit_price ??\n      offer.price_unit ??\n      offer.price ??\n      0\n    );\n\n\n  // ----------------------------------------------------------\n  // Vérifications\n  // ----------------------------------------------------------\n\n  if (\n    !Number.isInteger(supplierId) ||\n    supplierId <= 0\n  ) {\n    throw new Error(\n      `supplier_id invalide pour ${\n        offer.product_name ??\n        \"produit inconnu\"\n      }`\n    );\n  }\n\n\n  if (\n    !Number.isInteger(productId) ||\n    productId <= 0\n  ) {\n    throw new Error(\n      `product_id invalide pour ${\n        offer.product_name ??\n        \"produit inconnu\"\n      }`\n    );\n  }\n\n\n  if (\n    !Number.isFinite(quantity) ||\n    quantity <= 0\n  ) {\n    throw new Error(\n      `Quantité RFQ invalide pour ${\n        offer.product_name ??\n        productId\n      }`\n    );\n  }\n\n\n  if (\n    !Number.isFinite(unitPrice) ||\n    unitPrice < 0\n  ) {\n    throw new Error(\n      `Prix unitaire invalide pour ${\n        offer.product_name ??\n        productId\n      }`\n    );\n  }\n\n\n  // ==========================================================\n  // 5. Groupe fournisseur\n  // ==========================================================\n\n  if (!suppliers.has(supplierId)) {\n\n    suppliers.set(\n      supplierId,\n      {\n        supplier_id:\n          supplierId,\n\n        supplier_name:\n          offer.supplier_name ??\n          offer.partner_name ??\n          null,\n\n        currency:\n          offer.currency ??\n          null,\n\n        lines:\n          []\n      }\n    );\n\n  }\n\n\n  // ==========================================================\n  // 6. Ligne RFQ\n  // ==========================================================\n\n  suppliers\n    .get(supplierId)\n    .lines\n    .push({\n\n      product_id:\n        productId,\n\n      product_template_id:\n        Number.isInteger(templateId) &&\n        templateId > 0\n          ? templateId\n          : null,\n\n      product_name:\n        offer.product_name ??\n        null,\n\n      default_code:\n        offer.default_code ??\n        offer.product_code ??\n        null,\n\n      quantity:\n        quantity,\n\n      requested_qty:\n        Number(\n          offer.requested_qty ??\n          offer.purchase_qty ??\n          quantity\n        ),\n\n      unit_price:\n        unitPrice,\n\n      total_cost:\n        quantity * unitPrice,\n\n      delay_days:\n        Number(\n          offer.delay_days ??\n          0\n        ),\n\n      supplierinfo_id:\n        offer.supplierinfo_id ??\n        null,\n\n      source:\n        offer.source ??\n        null,\n\n      purchase_reason:\n        offer.purchase_reason ??\n        null\n    });\n\n}\n\n\n// ============================================================\n// 7. Générer une RFQ par fournisseur\n// ============================================================\n\nconst output = [];\n\n\nfor (const supplier of suppliers.values()) {\n\n  const rfqTotal =\n    supplier.lines.reduce(\n      (sum, line) =>\n        sum + Number(line.total_cost ?? 0),\n      0\n    );\n\n\n  // ----------------------------------------------------------\n  // Lignes Odoo purchase.order.line\n  // ----------------------------------------------------------\n\n  const odooOrderLines =\n    supplier.lines.map(line => [\n\n      0,\n\n      0,\n\n      {\n        product_id:\n          line.product_id,\n\n        product_qty:\n          line.quantity,\n\n        price_unit:\n          line.unit_price\n      }\n\n    ]);\n\n\n  // ----------------------------------------------------------\n  // Valeurs purchase.order\n  // ----------------------------------------------------------\n\n  const purchaseOrderValues = {\n\n    partner_id:\n      supplier.supplier_id,\n\n    smart_campaign_id:\n      campaignId,\n\n    origin:\n      `SmartProduction AI - ${\n        context.campaign_reference ??\n        campaignId\n      }`,\n\n    order_line:\n      odooOrderLines\n  };\n\n\n  // ==========================================================\n  // 8. Sortie\n  // ==========================================================\n\n  output.push({\n    json: {\n\n      // ------------------------------------------------------\n      // Événement\n      // ------------------------------------------------------\n\n      event_id:\n        context.event_id ??\n        null,\n\n      event_type:\n        context.event_type ??\n        null,\n\n\n      // ------------------------------------------------------\n      // Campagne\n      // ------------------------------------------------------\n\n      campaign_id:\n        campaignId,\n\n      campaign_reference:\n        context.campaign_reference ??\n        null,\n\n      production_qty:\n        Number(\n          context.production_qty ??\n          0\n        ),\n\n      final_product_id:\n        context.final_product_id ??\n        null,\n\n      final_product_name:\n        context.final_product_name ??\n        null,\n\n      final_bom_id:\n        context.final_bom_id ??\n        null,\n\n      warehouse_id:\n        context.warehouse_id ??\n        null,\n\n      company_id:\n        context.company_id ??\n        null,\n\n\n      // ------------------------------------------------------\n      // Fournisseur\n      // ------------------------------------------------------\n\n      supplier_id:\n        supplier.supplier_id,\n\n      partner_id:\n        supplier.supplier_id,\n\n      supplier_name:\n        supplier.supplier_name,\n\n\n      // ------------------------------------------------------\n      // RFQ\n      // ------------------------------------------------------\n\n      number_of_lines:\n        supplier.lines.length,\n\n      rfq_total:\n        Number(\n          rfqTotal.toFixed(2)\n        ),\n\n      currency:\n        supplier.currency,\n\n      rfq_status:\n        \"PRETE_A_CREER\",\n\n      purchase_validation:\n        \"ODOO_MANUAL_CONFIRMATION\",\n\n      lines:\n        supplier.lines,\n\n      odoo_order_lines:\n        odooOrderLines,\n\n      purchaseOrderValues:\n        purchaseOrderValues\n    }\n  });\n\n}\n\n\n// ============================================================\n// 9. Vérification finale\n// ============================================================\n\nif (output.length === 0) {\n  throw new Error(\n    \"Aucune RFQ à créer.\"\n  );\n}\n\n\n// ============================================================\n// 10. Résultat\n// ============================================================\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2368,
+        304
+      ],
+      "id": "8aeda092-653b-4382-b2cc-28c14f132733",
+      "name": "Préparer création RFQ Odoo"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Construction dynamique du payload JSON-RPC\n// pour créer les RFQ Odoo\n// Mode : Run Once for All Items\n// ============================================================\n\nconst items = $input.all();\n\nif (!items || items.length === 0) {\n  throw new Error(\n    \"Aucune RFQ préparée.\"\n  );\n}\n\nconst output = [];\n\n\n// ============================================================\n// 1. Une requête RFQ par fournisseur\n// ============================================================\n\nfor (const item of items) {\n\n  const rfq = item.json;\n\n  if (!rfq) {\n    continue;\n  }\n\n\n  // ==========================================================\n  // 2. Vérification fournisseur\n  // ==========================================================\n\n  const supplierId =\n    Number(rfq.supplier_id);\n\n  if (\n    !Number.isFinite(supplierId) ||\n    supplierId <= 0\n  ) {\n    throw new Error(\n      `supplier_id invalide pour ${\n        rfq.supplier_name ??\n        \"fournisseur inconnu\"\n      }`\n    );\n  }\n\n\n  // ==========================================================\n  // 3. Vérification de la campagne\n  // ==========================================================\n\n  const campaignId =\n    Number(rfq.campaign_id);\n\n  if (\n    !Number.isFinite(campaignId) ||\n    campaignId <= 0\n  ) {\n    throw new Error(\n      \"campaign_id absent ou invalide.\"\n    );\n  }\n\n\n  // ==========================================================\n  // 4. Vérification des lignes Odoo\n  // ==========================================================\n\n  if (\n    !Array.isArray(rfq.odoo_order_lines) ||\n    rfq.odoo_order_lines.length === 0\n  ) {\n    throw new Error(\n      `Aucune ligne de commande disponible pour ${\n        rfq.supplier_name ??\n        supplierId\n      }`\n    );\n  }\n\n\n  // ==========================================================\n  // 5. Contexte campagne\n  // ==========================================================\n\n  const productionQty =\n    Number(rfq.production_qty ?? 0);\n\n  if (\n    !Number.isFinite(productionQty) ||\n    productionQty <= 0\n  ) {\n    throw new Error(\n      `production_qty invalide pour la campagne ${campaignId}.`\n    );\n  }\n\n  const campaignReference =\n    rfq.campaign_reference ??\n    `Campagne-${campaignId}`;\n\n\n  // ==========================================================\n  // 6. Origine dynamique\n  // ==========================================================\n\n  const origin =\n    `SmartProduction AI - ` +\n    `${campaignReference} - ` +\n    `Production ${productionQty} moto(s)`;\n\n\n// ============================================================\n// 7. Valeurs purchase.order\n// ============================================================\n//\n// IMPORTANT :\n//\n// smart_campaign_id permet de rattacher la RFQ / commande\n// d'achat à la campagne SmartProduction.\n//\n// Ce lien sera ensuite utilisé côté Odoo pour détecter\n// la fin des réceptions fournisseurs et créer\n// l'événement purchase.received.\n// ============================================================\n\n  const purchaseOrderValues = {\n\n    partner_id:\n      supplierId,\n\n    order_line:\n      rfq.odoo_order_lines,\n\n    origin:\n      origin,\n\n    smart_campaign_id:\n      campaignId\n  };\n\n\n  // ==========================================================\n  // 8. Construction JSON-RPC\n  // ==========================================================\n\n  output.push({\n    json: {\n\n      // ------------------------------------------------------\n      // Contexte événement\n      // ------------------------------------------------------\n\n      event_id:\n        rfq.event_id ?? null,\n\n\n      // ------------------------------------------------------\n      // Contexte campagne conservé\n      // ------------------------------------------------------\n\n      campaign_id:\n        campaignId,\n\n      campaign_reference:\n        campaignReference,\n\n      production_qty:\n        productionQty,\n\n      final_product_id:\n        rfq.final_product_id ?? null,\n\n      final_product_name:\n        rfq.final_product_name ?? null,\n\n      final_bom_id:\n        rfq.final_bom_id ?? null,\n\n      warehouse_id:\n        rfq.warehouse_id ?? null,\n\n      company_id:\n        rfq.company_id ?? null,\n\n\n      // ------------------------------------------------------\n      // Fournisseur / RFQ\n      // ------------------------------------------------------\n\n      supplier_id:\n        supplierId,\n\n      supplier_name:\n        rfq.supplier_name ?? null,\n\n      rfq_total:\n        Number(\n          rfq.rfq_total ?? 0\n        ),\n\n      number_of_lines:\n        Number(\n          rfq.number_of_lines ?? 0\n        ),\n\n      origin:\n        origin,\n\n      lines:\n        rfq.lines ?? [],\n\n      smart_campaign_id:\n        campaignId,\n\n\n      // ------------------------------------------------------\n      // Payload envoyé à Odoo\n      // ------------------------------------------------------\n\n      request_body: {\n\n        jsonrpc: \"2.0\",\n\n        method: \"call\",\n\n        params: {\n\n          service: \"object\",\n\n          method: \"execute_kw\",\n\n          args: [\n\n            \"YOUR_ODOO_DATABASE\",\n\n             0,\n\n            \"YOUR_ODOO_API_KEY\",\n\n            \"purchase.order\",\n\n            \"create\",\n\n            [\n              purchaseOrderValues\n            ]\n\n          ]\n        },\n\n        id: 11\n      }\n    }\n  });\n\n}\n\n\n// ============================================================\n// 9. Vérification finale\n// ============================================================\n\nif (output.length === 0) {\n  throw new Error(\n    \"Aucune requête RFQ Odoo générée.\"\n  );\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3184,
+        96
+      ],
+      "id": "2936c78c-e52e-493a-a43f-a50253053ce9",
+      "name": "Construire requête RFQ Odoo"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.request_body }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3184,
+        288
+      ],
+      "id": "4b6c274f-2d03-45ab-b815-060c3cde1c24",
+      "name": "Odoo - Créer RFQ"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Préparation dynamique de l'Ordre de Fabrication final\n// Branche TRUE : tous les composants sont disponibles\n// Mode : Run Once for All Items\n// ============================================================\n\nconst dossier = $input.first().json;\n\nif (!dossier) {\n  throw new Error(\n    \"Aucune décision de production reçue.\"\n  );\n}\n\n\n// ============================================================\n// 1. Vérifier que le stock est réellement suffisant\n// ============================================================\n\nif (dossier.all_stock_sufficient !== true) {\n  throw new Error(\n    \"Impossible de préparer l'OF final : stock insuffisant.\"\n  );\n}\n\n\n// ============================================================\n// 2. Quantité de production dynamique\n// ============================================================\n\nlet productionQty =\n  Number(dossier.production_qty ?? 0);\n\n\n// Fallback si la décision globale conserve la quantité\n// uniquement dans les composants\nif (\n  productionQty <= 0 &&\n  Array.isArray(dossier.components) &&\n  dossier.components.length > 0\n) {\n\n  productionQty =\n    Number(\n      dossier.components[0].production_qty ?? 0\n    );\n}\n\nif (\n  !Number.isFinite(productionQty) ||\n  productionQty <= 0\n) {\n  throw new Error(\n    \"Quantité de production invalide.\"\n  );\n}\n\n\n// ============================================================\n// 3. Produit final dynamique\n// ============================================================\n\nconst finalProductId =\n  Number(\n    dossier.final_product_id ??\n    dossier.product_id\n  );\n\nif (!Number.isFinite(finalProductId)) {\n  throw new Error(\n    \"final_product_id absent ou invalide.\"\n  );\n}\n\n\n// ============================================================\n// 4. BOM finale dynamique\n// ============================================================\n\nconst finalBomId =\n  Number(\n    dossier.final_bom_id ??\n    dossier.bom_id\n  );\n\nif (!Number.isFinite(finalBomId)) {\n  throw new Error(\n    \"final_bom_id absent ou invalide.\"\n  );\n}\n\n\n// ============================================================\n// 5. Informations campagne\n// ============================================================\n\nconst campaignId =\n  Number(dossier.campaign_id);\n\nif (!Number.isFinite(campaignId)) {\n  throw new Error(\n    \"campaign_id absent ou invalide.\"\n  );\n}\n\nconst campaignReference =\n  dossier.campaign_reference ??\n  `Campagne-${campaignId}`;\n\nconst finalProductName =\n  dossier.final_product_name ??\n  \"Produit final\";\n\n\n// ============================================================\n// 6. Préparer l'OF final\n// ============================================================\n\nreturn [\n  {\n    json: {\n\n      // ------------------------------------------------------\n      // Contexte campagne\n      // ------------------------------------------------------\n\n      event_id:\n        dossier.event_id ?? null,\n\n      campaign_id:\n        campaignId,\n\n      campaign_reference:\n        campaignReference,\n\n      warehouse_id:\n        dossier.warehouse_id ?? null,\n\n      company_id:\n        dossier.company_id ?? null,\n\n\n      // ------------------------------------------------------\n      // Autorisation\n      // ------------------------------------------------------\n\n      production_authorized:\n        true,\n\n\n      // ------------------------------------------------------\n      // Produit final\n      // ------------------------------------------------------\n\n      product_id:\n        finalProductId,\n\n      product_name:\n        finalProductName,\n\n      bom_id:\n        finalBomId,\n\n      production_qty:\n        productionQty,\n\n\n      // ------------------------------------------------------\n      // Origine\n      // ------------------------------------------------------\n\n      origin:\n        `SmartProduction AI - ${campaignReference} - Production ${productionQty} moto(s)`,\n\n      manufacturing_status:\n        \"PRET_A_CREER\",\n\n\n      // ------------------------------------------------------\n      // Vérification stock\n      // ------------------------------------------------------\n\n      components_checked:\n        Number(\n          dossier.total_components ??\n          dossier.components?.length ??\n          0\n        ),\n\n      stock_validation:\n        \"SUFFISANT\"\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1056,
+        -320
+      ],
+      "id": "6321f9e1-5d2b-4584-b84d-4db552093635",
+      "name": "Préparer OF Moto"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Construction dynamique de la requête JSON-RPC\n// pour créer l'Ordre de Fabrication FINAL Odoo\n// Mode : Run Once for All Items\n// ============================================================\n\nconst data = $(\"Construire recherche OF Moto existant\").item.json;\n\nif (!data) {\n  throw new Error(\n    \"Aucune donnée de production reçue.\"\n  );\n}\n\n\n// ============================================================\n// 1. Vérifier l'autorisation de production\n// ============================================================\n\nif (data.production_authorized !== true) {\n  throw new Error(\n    \"La production finale n'est pas autorisée.\"\n  );\n}\n\n\n// ============================================================\n// 2. Quantité finale à produire\n// ============================================================\n\nconst productionQty =\n  Number(data.production_qty ?? 0);\n\nif (\n  !Number.isFinite(productionQty) ||\n  productionQty <= 0\n) {\n  throw new Error(\n    \"Quantité de production finale invalide.\"\n  );\n}\n\n\n// ============================================================\n// 3. Produit final\n// ============================================================\n//\n// Compatibilité avec :\n// - final_product_id\n// - product_id\n// ============================================================\n\nconst productId =\n  Number(\n    data.final_product_id ??\n    data.product_id\n  );\n\nif (\n  !Number.isFinite(productId) ||\n  productId <= 0\n) {\n  throw new Error(\n    \"product_id du produit final absent ou invalide.\"\n  );\n}\n\n\n// ============================================================\n// 4. BOM finale\n// ============================================================\n//\n// Compatibilité avec :\n// - final_bom_id\n// - bom_id\n// ============================================================\n\nconst bomId =\n  Number(\n    data.final_bom_id ??\n    data.bom_id\n  );\n\nif (\n  !Number.isFinite(bomId) ||\n  bomId <= 0\n) {\n  throw new Error(\n    \"bom_id du produit final absent ou invalide.\"\n  );\n}\n\n\n// ============================================================\n// 5. Campagne SmartProduction\n// ============================================================\n\nconst campaignId =\n  Number(data.campaign_id);\n\nif (\n  !Number.isFinite(campaignId) ||\n  campaignId <= 0\n) {\n  throw new Error(\n    \"campaign_id absent ou invalide.\"\n  );\n}\n\n\n// ============================================================\n// 6. Référence campagne\n// ============================================================\n\nconst campaignReference =\n  data.campaign_reference ??\n  `Campagne-${campaignId}`;\n\n\n// ============================================================\n// 7. Nom du produit final\n// ============================================================\n\nconst productName =\n  data.final_product_name ??\n  data.product_name ??\n  null;\n\n\n// ============================================================\n// 8. Origine de l'OF\n// ============================================================\n\nconst origin =\n  data.origin ??\n  (\n    `SmartProduction AI - ` +\n    `${campaignReference} - ` +\n    `Production ${productionQty} moto(s)`\n  );\n\n\n// ============================================================\n// 9. Valeurs Odoo pour l'OF FINAL\n// ============================================================\n//\n// IMPORTANT :\n//\n// Cet OF représente le produit final de la campagne.\n//\n// smart_campaign_id = campagne ✅\n//\n// smart_source_campaign_id = absent ✅\n//\n// smart_source_campaign_id reste réservé aux OF intermédiaires\n// comme le Cadre moto.\n// ============================================================\n\nconst manufacturingValues = {\n\n  product_id:\n    productId,\n\n  product_qty:\n    productionQty,\n\n  bom_id:\n    bomId,\n\n  origin:\n    origin,\n\n  smart_campaign_id:\n    campaignId\n};\n\n\n// ============================================================\n// 10. Construction du payload JSON-RPC\n// ============================================================\n\nreturn [\n  {\n    json: {\n\n      // ======================================================\n      // ÉVÉNEMENT\n      // ======================================================\n\n      event_id:\n        data.event_id ?? null,\n\n      event_type:\n        data.event_type ?? null,\n\n      trigger:\n        data.trigger ?? null,\n\n\n      // ======================================================\n      // CAMPAGNE\n      // ======================================================\n\n      campaign_id:\n        campaignId,\n\n      campaign_reference:\n        campaignReference,\n\n      campaign_title:\n        data.campaign_title ?? null,\n\n      production_qty:\n        productionQty,\n\n      priority:\n        data.priority ?? null,\n\n      planned_start:\n        data.planned_start ?? null,\n\n      deadline:\n        data.deadline ?? null,\n\n\n      // ======================================================\n      // PRODUIT FINAL\n      // ======================================================\n\n      final_product_id:\n        productId,\n\n      final_product_code:\n        data.final_product_code ??\n        data.product_code ??\n        null,\n\n      final_product_name:\n        productName,\n\n      final_bom_id:\n        bomId,\n\n\n      // ======================================================\n      // ALIAS DE COMPATIBILITÉ\n      // ======================================================\n\n      product_id:\n        productId,\n\n      product_code:\n        data.final_product_code ??\n        data.product_code ??\n        null,\n\n      product_name:\n        productName,\n\n      bom_id:\n        bomId,\n\n\n      // ======================================================\n      // CONTEXTE ODOO\n      // ======================================================\n\n      warehouse_id:\n        data.warehouse_id ?? null,\n\n      company_id:\n        data.company_id ?? null,\n\n\n      // ======================================================\n      // INFORMATIONS OF FINAL\n      // ======================================================\n\n      origin:\n        origin,\n\n      smart_campaign_id:\n        campaignId,\n\n\n      // ======================================================\n      // REQUÊTE JSON-RPC ENVOYÉE À ODOO\n      // ======================================================\n\n      request_body: {\n\n        jsonrpc: \"2.0\",\n\n        method: \"call\",\n\n        params: {\n\n          service: \"object\",\n\n          method: \"execute_kw\",\n\n          args: [\n\n            \"YOUR_ODOO_DATABASE\",\n\n             0,\n\n            \"YOUR_ODOO_API_KEY\",\n\n            \"mrp.production\",\n\n            \"create\",\n\n            [\n              manufacturingValues\n            ]\n          ]\n        },\n\n        id: 12\n      }\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1936,
+        -144
+      ],
+      "id": "7fba2b1b-ef69-4f14-8061-379a468d523e",
+      "name": "Construire requête OF Odoo"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.request_body }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2128,
+        -144
+      ],
+      "id": "3da2dc1b-88c7-44a8-9040-ca8b21d76692",
+      "name": "Odoo - Créer OF Moto"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Préparation dynamique de l'ordre de fabrication des cadres\n// Branche TRUE : stock matière première suffisant\n// Mode : Run Once for All Items\n// ============================================================\n\nconst data = $input.first().json;\n\nif (!data) {\n  throw new Error(\"Aucune donnée reçue.\");\n}\n\n\n// ============================================================\n// 1. Vérifier l'autorisation de fabrication\n// ============================================================\n\nif (data.can_produce_frames !== true) {\n  throw new Error(\n    \"Impossible de fabriquer les cadres : stock matière première insuffisant.\"\n  );\n}\n\n\n// ============================================================\n// 2. Quantité réelle de cadres à fabriquer\n// ============================================================\n\nconst requiredFrames =\n  Number(data.required_frames ?? 0);\n\nif (\n  !Number.isFinite(requiredFrames) ||\n  requiredFrames <= 0\n) {\n  throw new Error(\n    \"Quantité de cadres à fabriquer invalide.\"\n  );\n}\n\n\n// ============================================================\n// 3. Produit Cadre dynamique\n// ============================================================\n\nconst frameProductId =\n  Number(data.frame_product_id);\n\nif (!Number.isFinite(frameProductId)) {\n  throw new Error(\n    \"frame_product_id absent ou invalide.\"\n  );\n}\n\n\n// ============================================================\n// 4. BOM Cadre dynamique\n// ============================================================\n\nconst frameBomId =\n  Number(data.frame_bom_id);\n\nif (!Number.isFinite(frameBomId)) {\n  throw new Error(\n    \"frame_bom_id absent ou invalide.\"\n  );\n}\n\n\n// ============================================================\n// 5. Récupérer le nom du cadre\n// ============================================================\n\nconst replenishmentItems =\n  $items(\"Préparer réapprovisionnement\");\n\nconst frameItem =\n  replenishmentItems.find(\n    item =>\n      Number(item.json.product_id) === frameProductId\n  );\n\nconst frameProductName =\n  frameItem?.json?.product_name ??\n  \"Cadre moto\";\n\n\n// ============================================================\n// 6. Préparer l'OF intermédiaire\n// ============================================================\n\nreturn [\n  {\n    json: {\n\n      // ------------------------------------------------------\n      // Contexte campagne\n      // ------------------------------------------------------\n\n      event_id:\n        data.event_id ?? null,\n\n      campaign_id:\n        data.campaign_id ?? null,\n\n      campaign_reference:\n        data.campaign_reference ?? null,\n\n      final_product_id:\n        data.final_product_id ?? null,\n\n      final_product_name:\n        data.final_product_name ?? null,\n\n      final_bom_id:\n        data.final_bom_id ?? null,\n\n      warehouse_id:\n        data.warehouse_id ?? null,\n\n      company_id:\n        data.company_id ?? null,\n\n\n      // ------------------------------------------------------\n      // Autorisation\n      // ------------------------------------------------------\n\n      production_authorized:\n        true,\n\n\n      // ------------------------------------------------------\n      // Produit intermédiaire : Cadre\n      // ------------------------------------------------------\n\n      product_id:\n        frameProductId,\n\n      product_name:\n        frameProductName,\n\n      bom_id:\n        frameBomId,\n\n      production_qty:\n        requiredFrames,\n\n\n      // ------------------------------------------------------\n      // Origine\n      // ------------------------------------------------------\n\n      origin:\n        `SmartProduction AI - ${data.campaign_reference ?? \"Campagne\"} - Fabrication ${requiredFrames} cadres`,\n\n      manufacturing_status:\n        \"PRET_A_CREER\",\n\n\n      // ------------------------------------------------------\n      // Matière première utilisée\n      // ------------------------------------------------------\n\n      source_material_product_id:\n        Number(data.product_id),\n\n      source_material_name:\n        data.product_name ?? null,\n\n      source_material_required_qty:\n        Number(data.required_qty ?? 0),\n\n      source_material_free_qty:\n        Number(data.free_qty ?? 0)\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1664,
+        624
+      ],
+      "id": "6a01b1b3-b581-4712-891d-28a8baa71d9b",
+      "name": "Préparer OF Cadres"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Construction dynamique de la requête JSON-RPC\n// pour créer l'ordre de fabrication intermédiaire des cadres\n// Mode : Run Once for All Items\n// ============================================================\n\nconst data = $(\"Construire recherche OF Cadre existant\").item.json;\n\nif (!data) {\n  throw new Error(\n    \"Aucune donnée reçue.\"\n  );\n}\n\n\n// ============================================================\n// 1. Vérification de l'autorisation\n// ============================================================\n\nif (data.production_authorized !== true) {\n  throw new Error(\n    \"La fabrication des cadres n'est pas autorisée.\"\n  );\n}\n\n\n// ============================================================\n// 2. Vérification de la quantité\n// ============================================================\n\nconst qty =\n  Number(data.production_qty ?? 0);\n\nif (\n  !Number.isFinite(qty) ||\n  qty <= 0\n) {\n  throw new Error(\n    \"Quantité de cadres invalide.\"\n  );\n}\n\n\n// ============================================================\n// 3. Vérification du produit intermédiaire\n// ============================================================\n\nconst productId =\n  Number(data.product_id);\n\nif (!Number.isFinite(productId)) {\n  throw new Error(\n    \"product_id du cadre invalide.\"\n  );\n}\n\n\n// ============================================================\n// 4. Vérification de la BOM intermédiaire\n// ============================================================\n\nconst bomId =\n  Number(data.bom_id);\n\nif (!Number.isFinite(bomId)) {\n  throw new Error(\n    \"bom_id du cadre invalide.\"\n  );\n}\n\n\n// ============================================================\n// 5. Vérification de la campagne source\n// ============================================================\n\nconst campaignId =\n  Number(data.campaign_id);\n\nif (!Number.isFinite(campaignId)) {\n  throw new Error(\n    \"campaign_id absent ou invalide.\"\n  );\n}\n\n\n// ============================================================\n// 6. Origine de l'OF\n// ============================================================\n\nconst origin =\n  data.origin ??\n  (\n    `SmartProduction AI - ` +\n    `${data.campaign_reference ?? `Campagne-${campaignId}`} - ` +\n    `Fabrication ${qty} cadres`\n  );\n\n\n// ============================================================\n// 7. Valeurs Odoo pour l'OF intermédiaire\n// ============================================================\n//\n// IMPORTANT :\n//\n// smart_source_campaign_id = campagne source ✅\n//\n// smart_campaign_id = absent ✅\n//\n// smart_campaign_id reste réservé à l'OF FINAL Moto.\n// ============================================================\n\nconst values = {\n\n  product_id:\n    productId,\n\n  product_qty:\n    qty,\n\n  bom_id:\n    bomId,\n\n  origin:\n    origin,\n\n  smart_source_campaign_id:\n    campaignId\n};\n\n\n// ============================================================\n// 8. Construction de la requête JSON-RPC\n// ============================================================\n\nreturn [\n  {\n    json: {\n\n      // ======================================================\n      // CONTEXTE ÉVÉNEMENT\n      // ======================================================\n\n      event_id:\n        data.event_id ?? null,\n\n\n      // ======================================================\n      // CONTEXTE CAMPAGNE\n      // ======================================================\n\n      campaign_id:\n        campaignId,\n\n      campaign_reference:\n        data.campaign_reference ?? null,\n\n      production_qty_campaign:\n        Number(\n          data.production_qty_campaign ??\n          data.production_qty_motorcycles ??\n          0\n        ),\n\n      final_product_id:\n        data.final_product_id ?? null,\n\n      final_product_name:\n        data.final_product_name ?? null,\n\n      final_bom_id:\n        data.final_bom_id ?? null,\n\n      warehouse_id:\n        data.warehouse_id ?? null,\n\n      company_id:\n        data.company_id ?? null,\n\n\n      // ======================================================\n      // OF INTERMÉDIAIRE : CADRE\n      // ======================================================\n\n      product_id:\n        productId,\n\n      product_name:\n        data.product_name ?? null,\n\n      bom_id:\n        bomId,\n\n      production_qty:\n        qty,\n\n      origin:\n        origin,\n\n      smart_source_campaign_id:\n        campaignId,\n\n\n      // ======================================================\n      // MATIÈRE PREMIÈRE\n      // ======================================================\n\n      source_material_product_id:\n        data.source_material_product_id ?? null,\n\n      source_material_name:\n        data.source_material_name ?? null,\n\n      source_material_required_qty:\n        Number(\n          data.source_material_required_qty ?? 0\n        ),\n\n      source_material_free_qty:\n        Number(\n          data.source_material_free_qty ?? 0\n        ),\n\n\n      // ======================================================\n      // PAYLOAD JSON-RPC ODOO\n      // ======================================================\n\n      request_body: {\n\n        jsonrpc: \"2.0\",\n\n        method: \"call\",\n\n        params: {\n\n          service: \"object\",\n\n          method: \"execute_kw\",\n\n          args: [\n\n            \"YOUR_ODOO_DATABASE\",\n\n             0,\n\n            \"YOUR_ODOO_API_KEY\",\n\n            \"mrp.production\",\n\n            \"create\",\n\n            [\n              values\n            ]\n          ]\n        },\n\n        id: 13\n      }\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        752
+      ],
+      "id": "e26d4d85-1eaf-4bf7-8576-038759024129",
+      "name": "Construire requête OF Cadres"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.request_body }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2848,
+        752
+      ],
+      "id": "86ab4592-cfa4-4a5a-b7cd-8ffce2fcfa7f",
+      "name": "Odoo - Créer OF Cadres"
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        144,
+        -320
+      ],
+      "id": "d119ba1c-10c7-4b60-b15b-a7fe907411a3",
+      "name": "Entrée campagne Odoo"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Normalisation du contexte reçu depuis le Workflow 1\n// Workflow : SmartProduction - Orchestration Production\n// Mode : Run Once for All Items\n// ============================================================\n\nconst input = $input.first().json;\n\nif (!input) {\n  throw new Error(\n    \"Aucune donnée de campagne reçue.\"\n  );\n}\n\n\n// ============================================================\n// 0. NORMALISATION DE LA RACINE\n// ============================================================\n//\n// Entrées possibles :\n// - payload déjà normalisé\n// - payload Odoo brut\n// - payload Webhook n8n dans \"body\"\n// ============================================================\n\nconst root =\n  input.body ??\n  input;\n\nconst campaign =\n  root.campaign ??\n  null;\n\n\n// ============================================================\n// 1. EVENT ID\n// ============================================================\n\nconst eventId =\n  root.event_id ??\n  input.event_id ??\n  null;\n\nif (!eventId) {\n  throw new Error(\n    \"event_id absent.\"\n  );\n}\n\n\n// ============================================================\n// 2. EVENT TYPE\n// ============================================================\n\nconst eventType =\n  root.event_type ??\n  input.event_type ??\n  null;\n\nconst supportedEventTypes = new Set([\n  \"campaign.validated\",\n  \"purchase.received\",\n  \"subassembly.completed\"\n]);\n\nif (\n  !eventType ||\n  !supportedEventTypes.has(eventType)\n) {\n  throw new Error(\n    `event_type invalide ou non pris en charge : ${\n      eventType ?? \"absent\"\n    }`\n  );\n}\n\n\n// ============================================================\n// 3. CAMPAGNE\n// ============================================================\n\nconst campaignId =\n  Number(\n    root.campaign_id ??\n    campaign?.id\n  );\n\nconst productionQty =\n  Number(\n    root.production_qty ??\n    campaign?.quantity\n  );\n\nif (\n  !Number.isFinite(campaignId) ||\n  campaignId <= 0\n) {\n  throw new Error(\n    \"campaign_id invalide.\"\n  );\n}\n\nif (\n  !Number.isFinite(productionQty) ||\n  productionQty <= 0\n) {\n  throw new Error(\n    \"production_qty invalide.\"\n  );\n}\n\n\n// ============================================================\n// 4. PRODUIT FINAL\n// ============================================================\n\nconst finalProductId =\n  Number(\n    root.final_product_id ??\n    root.product_id ??\n    campaign?.product?.id\n  );\n\nconst finalBomId =\n  Number(\n    root.final_bom_id ??\n    root.bom_id ??\n    campaign?.bom_id\n  );\n\nif (\n  !Number.isFinite(finalProductId) ||\n  finalProductId <= 0\n) {\n  throw new Error(\n    \"final_product_id invalide.\"\n  );\n}\n\nif (\n  !Number.isFinite(finalBomId) ||\n  finalBomId <= 0\n) {\n  throw new Error(\n    \"final_bom_id invalide.\"\n  );\n}\n\n\n// ============================================================\n// 5. REQUIREMENTS\n// ============================================================\n\nconst requirements =\n  Array.isArray(root.requirements)\n    ? root.requirements\n    : [];\n\n\n// ============================================================\n// 6. TRIGGER\n// ============================================================\n//\n// Pour campaign.validated : généralement null.\n//\n// Pour purchase.received : informations sur\n// les achats / réceptions terminées.\n//\n// Pour subassembly.completed : informations\n// sur l'OF intermédiaire terminé.\n// ============================================================\n\nconst trigger =\n  (\n    root.trigger &&\n    typeof root.trigger === \"object\"\n  )\n    ? root.trigger\n    : null;\n\n\n// ============================================================\n// 7. CONTEXTE ODOO\n// ============================================================\n\nconst warehouseId =\n  Number(\n    root.warehouse_id ??\n    campaign?.warehouse_id\n  );\n\nconst companyId =\n  Number(\n    root.company_id ??\n    campaign?.company_id\n  );\n\n\n// ============================================================\n// 8. INFORMATIONS CAMPAGNE\n// ============================================================\n\nconst campaignReference =\n  root.campaign_reference ??\n  campaign?.reference ??\n  null;\n\nconst campaignTitle =\n  root.campaign_title ??\n  campaign?.title ??\n  null;\n\n\n// ============================================================\n// 9. INFORMATIONS PRODUIT FINAL\n// ============================================================\n\nconst finalProductCode =\n  root.final_product_code ??\n  root.product_code ??\n  campaign?.product?.code ??\n  null;\n\nconst finalProductName =\n  root.final_product_name ??\n  root.product_name ??\n  campaign?.product?.name ??\n  null;\n\n\n// ============================================================\n// 10. SORTIE STANDARD\n// ============================================================\n\nreturn [\n  {\n    json: {\n\n      // ======================================================\n      // ÉVÉNEMENT\n      // ======================================================\n\n      event_id:\n        eventId,\n\n      event_type:\n        eventType,\n\n      schema_version:\n        root.schema_version ??\n        null,\n\n      sent_at:\n        root.sent_at ??\n        null,\n\n      trigger:\n        trigger,\n\n\n      // ======================================================\n      // CAMPAGNE\n      // ======================================================\n\n      campaign_id:\n        campaignId,\n\n      campaign_reference:\n        campaignReference,\n\n      campaign_title:\n        campaignTitle,\n\n      production_qty:\n        productionQty,\n\n      priority:\n        root.priority ??\n        campaign?.priority ??\n        \"normal\",\n\n      planned_start:\n        root.planned_start ??\n        campaign?.planned_start ??\n        null,\n\n      deadline:\n        root.deadline ??\n        campaign?.deadline ??\n        null,\n\n\n      // ======================================================\n      // PRODUIT FINAL\n      // ======================================================\n\n      final_product_id:\n        finalProductId,\n\n      final_product_code:\n        finalProductCode,\n\n      final_product_name:\n        finalProductName,\n\n      final_bom_id:\n        finalBomId,\n\n\n      // ======================================================\n      // ALIAS DE COMPATIBILITÉ\n      //\n      // Conservés pour les anciens nœuds du workflow qui\n      // utilisent encore product_id / bom_id.\n      // ======================================================\n\n      product_id:\n        finalProductId,\n\n      product_code:\n        finalProductCode,\n\n      product_name:\n        finalProductName,\n\n      bom_id:\n        finalBomId,\n\n\n      // ======================================================\n      // CONTEXTE ODOO\n      // ======================================================\n\n      warehouse_id:\n        Number.isFinite(warehouseId)\n          ? warehouseId\n          : null,\n\n      company_id:\n        Number.isFinite(companyId)\n          ? companyId\n          : null,\n\n\n      // ======================================================\n      // BESOINS CALCULÉS PAR ODOO\n      // ======================================================\n\n      requirements:\n        requirements\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        0
+      ],
+      "id": "cc0c2456-391c-41aa-be7b-35f726a61508",
+      "name": "Contexte campagne"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Transformer les requirements Odoo dans le format attendu\n// par notre workflow métier existant\n// ============================================================\n\nconst context = $input.first().json;\n\nif (!context) {\n  throw new Error(\"Contexte campagne absent.\");\n}\n\nconst requirements = context.requirements;\n\nif (!Array.isArray(requirements) || requirements.length === 0) {\n  throw new Error(\n    \"La campagne ne contient aucun besoin de production.\"\n  );\n}\n\nconst productionQty = Number(context.production_qty);\n\nif (!Number.isFinite(productionQty) || productionQty <= 0) {\n  throw new Error(\n    \"Quantité de production invalide.\"\n  );\n}\n\n\n// ============================================================\n// 1 item n8n par composant\n// ============================================================\n\nreturn requirements.map(requirement => {\n\n  const requiredQty = Number(\n    requirement.required ?? 0\n  );\n\n  const availableQty = Number(\n    requirement.available ?? 0\n  );\n\n  const missingQty = Number(\n    requirement.missing ?? 0\n  );\n\n  return {\n    json: {\n\n      // ------------------------------------------------------\n      // Contexte campagne conservé\n      // ------------------------------------------------------\n\n      event_id:\n        context.event_id,\n\n      campaign_id:\n        context.campaign_id,\n\n      campaign_reference:\n        context.campaign_reference,\n\n      production_qty:\n        productionQty,\n\n      final_product_id:\n        context.product_id,\n\n      final_product_name:\n        context.product_name,\n\n      final_bom_id:\n        context.bom_id,\n\n      warehouse_id:\n        context.warehouse_id,\n\n      company_id:\n        context.company_id,\n\n\n      // ------------------------------------------------------\n      // Composant\n      // ------------------------------------------------------\n\n      product_id:\n        Number(requirement.product_id),\n\n      product_name:\n        requirement.product_name,\n\n      default_code:\n        requirement.product_code ?? null,\n\n      uom_id:\n        Number(requirement.uom_id),\n\n      uom_name:\n        requirement.uom ?? null,\n\n\n      // ------------------------------------------------------\n      // Besoin calculé directement par Odoo\n      // ------------------------------------------------------\n\n      required_qty:\n        requiredQty,\n\n      snapshot_available_qty:\n        availableQty,\n\n      snapshot_missing_qty:\n        missingQty,\n\n      stock_tracked:\n        requirement.stock_tracked === true\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        224
+      ],
+      "id": "bb1b2904-1cc5-4d0d-a1a6-5e23fcd98bf3",
+      "name": "Préparer besoins campagne"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.request_body }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        160,
+        608
+      ],
+      "id": "a44baba2-22af-4512-90e5-cdedab7ce4df",
+      "name": "Odoo - Lire stock composants dynamique"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Construire dynamiquement la requête Odoo de lecture du stock\n// à partir des composants de la campagne\n// ============================================================\n\nconst items = $input.all();\n\nif (!items || items.length === 0) {\n  throw new Error(\n    \"Aucun besoin de campagne reçu.\"\n  );\n}\n\n\n// ============================================================\n// 1. Récupérer dynamiquement les product_id\n// ============================================================\n\nconst productIds = [\n  ...new Set(\n    items\n      .map(item => Number(item.json.product_id))\n      .filter(id => Number.isFinite(id))\n  )\n];\n\nif (productIds.length === 0) {\n  throw new Error(\n    \"Aucun product_id valide trouvé.\"\n  );\n}\n\n\n// ============================================================\n// 2. Conserver le contexte de la campagne\n// ============================================================\n\nconst first = items[0].json;\n\n\n// ============================================================\n// 3. Construire le payload JSON-RPC Odoo\n// ============================================================\n\nreturn [\n  {\n    json: {\n\n      event_id:\n        first.event_id,\n\n      campaign_id:\n        first.campaign_id,\n\n      campaign_reference:\n        first.campaign_reference,\n\n      production_qty:\n        first.production_qty,\n\n      final_product_id:\n        first.final_product_id,\n\n      final_product_name:\n        first.final_product_name,\n\n      final_bom_id:\n        first.final_bom_id,\n\n      warehouse_id:\n        first.warehouse_id,\n\n      company_id:\n        first.company_id,\n\n\n      // IDs calculés automatiquement\n      component_product_ids:\n        productIds,\n\n\n      // Corps HTTP destiné à Odoo\n      request_body: {\n\n        jsonrpc: \"2.0\",\n\n        method: \"call\",\n\n        params: {\n\n          service: \"object\",\n\n          method: \"execute_kw\",\n\n          args: [\n\n            \"YOUR_ODOO_DATABASE\",\n\n             0,\n\n            \"YOUR_ODOO_API_KEY\",\n\n            \"product.product\",\n\n            \"search_read\",\n\n            [\n              [\n                [\n                  \"id\",\n                  \"in\",\n                  productIds\n                ]\n              ]\n            ],\n\n            {\n              fields: [\n                \"id\",\n                \"name\",\n                \"default_code\",\n                \"qty_available\",\n                \"free_qty\",\n                \"virtual_available\"\n              ],\n\n              order: \"id asc\"\n            }\n\n          ]\n        },\n\n        id: 20\n      }\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        416
+      ],
+      "id": "fe7c63f2-dcb6-4edf-a533-ca72e1d290c2",
+      "name": "Construire requête stock composants"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Normalisation du stock Odoo dynamique\n// Mode : Run Once for All Items\n// ============================================================\n\nconst inputs = $input.all();\n\nconst output = [];\n\nfor (const item of inputs) {\n\n  const data = item.json;\n\n  if (!data) {\n    continue;\n  }\n\n  // ----------------------------------------------------------\n  // Réponse JSON-RPC Odoo :\n  // {\n  //   jsonrpc: \"2.0\",\n  //   result: [...]\n  // }\n  // ----------------------------------------------------------\n\n  if (Array.isArray(data.result)) {\n\n    for (const product of data.result) {\n\n      output.push({\n        json: {\n\n          product_id:\n            Number(product.id),\n\n          product_name:\n            product.name ?? null,\n\n          default_code:\n            product.default_code ?? null,\n\n          qty_available:\n            Number(product.qty_available ?? 0),\n\n          free_qty:\n            Number(product.free_qty ?? 0),\n\n          virtual_available:\n            Number(product.virtual_available ?? 0)\n        }\n      });\n\n    }\n\n    continue;\n  }\n\n\n  // ----------------------------------------------------------\n  // Cas où le produit arrive déjà directement\n  // ----------------------------------------------------------\n\n  if (data.id !== undefined) {\n\n    output.push({\n      json: {\n\n        product_id:\n          Number(data.id),\n\n        product_name:\n          data.name ?? null,\n\n        default_code:\n          data.default_code ?? null,\n\n        qty_available:\n          Number(data.qty_available ?? 0),\n\n        free_qty:\n          Number(data.free_qty ?? 0),\n\n        virtual_available:\n          Number(data.virtual_available ?? 0)\n      }\n    });\n\n  }\n}\n\n\n// ============================================================\n// Vérification\n// ============================================================\n\nif (output.length === 0) {\n  throw new Error(\n    \"Aucun stock produit trouvé dans la réponse Odoo.\"\n  );\n}\n\n\n// ============================================================\n// Retour\n// ============================================================\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        368,
+        608
+      ],
+      "id": "29dd62e3-db22-43f7-b1b4-df2d4b3fdbce",
+      "name": "Normaliser stock dynamique"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "advanced": true,
+        "mergeByFields": {
+          "values": [
+            {
+              "field1": "product_id",
+              "field2": "product_id"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        464,
+        240
+      ],
+      "id": "1a0575b7-738d-454f-b492-e6e66ee63dac",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Vérification de la réponse JSON-RPC Odoo\n// Création de l'OF final Moto\n// ============================================================\n\nconst response = $input.first().json;\n\nif (!response) {\n  throw new Error(\n    \"Aucune réponse reçue depuis Odoo lors de la création de l'OF Moto.\"\n  );\n}\n\n\n// ============================================================\n// 1. Erreur JSON-RPC retournée par Odoo\n// ============================================================\n\nif (response.error) {\n\n  const odooError =\n    response.error.data?.message ??\n    response.error.message ??\n    \"Erreur Odoo inconnue\";\n\n  const errorName =\n    response.error.data?.name ??\n    \"OdooError\";\n\n  throw new Error(\n    `[${errorName}] Création OF Moto impossible : ${odooError}`\n  );\n}\n\n\n// ============================================================\n// 2. Vérifier que Odoo retourne bien un ID\n// ============================================================\n\nconst productionId =\n  Number(response.result);\n\nif (\n  !Number.isFinite(productionId) ||\n  productionId <= 0\n) {\n  throw new Error(\n    `Réponse Odoo invalide : aucun ID d'OF créé. Réponse = ${JSON.stringify(response)}`\n  );\n}\n\n\n// ============================================================\n// 3. Succès\n// ============================================================\n\nreturn [\n  {\n    json: {\n      success: true,\n\n      operation:\n        \"create_final_manufacturing_order\",\n\n      mrp_production_id:\n        productionId,\n\n      jsonrpc:\n        response.jsonrpc ?? \"2.0\",\n\n      rpc_id:\n        response.id ?? null\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2320,
+        -144
+      ],
+      "id": "932767b8-8bc6-4182-b3f6-1e778fd2ffb9",
+      "name": "Vérifier réponse Odoo - OF Moto"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Vérification de la réponse JSON-RPC Odoo\n// Création de l'OF intermédiaire Cadre\n// ============================================================\n\nconst response = $input.first().json;\n\nif (!response) {\n  throw new Error(\n    \"Aucune réponse reçue depuis Odoo lors de la création de l'OF Cadre.\"\n  );\n}\n\n\n// ============================================================\n// 1. Détecter une erreur JSON-RPC Odoo\n// ============================================================\n\nif (response.error) {\n\n  const errorName =\n    response.error.data?.name ??\n    \"OdooError\";\n\n  const errorMessage =\n    response.error.data?.message ??\n    response.error.message ??\n    \"Erreur Odoo inconnue\";\n\n  throw new Error(\n    `[${errorName}] Création OF Cadre impossible : ${errorMessage}`\n  );\n}\n\n\n// ============================================================\n// 2. Vérifier l'ID de l'OF créé\n// ============================================================\n\nconst productionId =\n  Number(response.result);\n\nif (\n  !Number.isFinite(productionId) ||\n  productionId <= 0\n) {\n  throw new Error(\n    \"Réponse Odoo invalide : aucun ID d'OF Cadre créé. \" +\n    `Réponse = ${JSON.stringify(response)}`\n  );\n}\n\n\n// ============================================================\n// 3. Succès\n// ============================================================\n\nreturn [\n  {\n    json: {\n\n      success:\n        true,\n\n      operation:\n        \"create_intermediate_manufacturing_order\",\n\n      mrp_production_id:\n        productionId,\n\n      jsonrpc:\n        response.jsonrpc ?? \"2.0\",\n\n      rpc_id:\n        response.id ?? null\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3056,
+        752
+      ],
+      "id": "13259502-5cad-43de-ab4b-55274bfde182",
+      "name": "Vérifier réponse Odoo - OF Cadres"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Vérification des réponses JSON-RPC Odoo\n// Création des RFQ fournisseurs\n// Mode : Run Once for All Items\n// ============================================================\n\nconst items = $input.all();\n\nif (!items || items.length === 0) {\n  throw new Error(\n    \"Aucune réponse Odoo reçue après la création des RFQ.\"\n  );\n}\n\nconst output = [];\n\n\n// ============================================================\n// 1. Vérifier chaque RFQ\n// ============================================================\n\nfor (let index = 0; index < items.length; index++) {\n\n  const response = items[index].json;\n\n  if (!response) {\n    throw new Error(\n      `Réponse Odoo absente pour la RFQ n°${index + 1}.`\n    );\n  }\n\n\n  // ==========================================================\n  // 2. Détecter une erreur JSON-RPC\n  // ==========================================================\n\n  if (response.error) {\n\n    const errorName =\n      response.error.data?.name ??\n      \"OdooError\";\n\n    const errorMessage =\n      response.error.data?.message ??\n      response.error.message ??\n      \"Erreur Odoo inconnue\";\n\n    throw new Error(\n      `[${errorName}] Création RFQ n°${index + 1} impossible : ${errorMessage}`\n    );\n  }\n\n\n  // ==========================================================\n  // 3. Vérifier l'ID purchase.order retourné\n  // ==========================================================\n\n  const purchaseOrderId =\n    Number(response.result);\n\n  if (\n    !Number.isFinite(purchaseOrderId) ||\n    purchaseOrderId <= 0\n  ) {\n    throw new Error(\n      `Réponse Odoo invalide pour la RFQ n°${index + 1} : ` +\n      `aucun ID purchase.order créé. ` +\n      `Réponse = ${JSON.stringify(response)}`\n    );\n  }\n\n\n  // ==========================================================\n  // 4. Succès\n  // ==========================================================\n\n  output.push({\n    json: {\n\n      success:\n        true,\n\n      operation:\n        \"create_purchase_order\",\n\n      rfq_number:\n        index + 1,\n\n      purchase_order_id:\n        purchaseOrderId,\n\n      jsonrpc:\n        response.jsonrpc ?? \"2.0\",\n\n      rpc_id:\n        response.id ?? null\n    }\n  });\n}\n\n\n// ============================================================\n// 5. Vérification finale\n// ============================================================\n\nif (output.length === 0) {\n  throw new Error(\n    \"Aucune RFQ Odoo valide n'a été créée.\"\n  );\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3184,
+        496
+      ],
+      "id": "3ac76d38-99f8-438d-8427-e3b2c97d56f4",
+      "name": "Vérifier réponse Odoo - RFQ"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Préparer la recherche d'un OF final déjà existant\n// Anti-duplication\n// ============================================================\n\nconst data = $input.first().json;\n\nconst campaignId =\n  Number(data.campaign_id);\n\nconst finalProductId =\n  Number(\n    data.final_product_id ??\n    data.product_id\n  );\n\nif (!campaignId) {\n  throw new Error(\n    \"campaign_id absent pour la recherche anti-duplication.\"\n  );\n}\n\nif (!finalProductId) {\n  throw new Error(\n    \"final_product_id absent pour la recherche anti-duplication.\"\n  );\n}\n\nreturn [\n  {\n    json: {\n      ...data,\n\n      anti_duplicate: {\n        campaign_id: campaignId,\n        product_id: finalProductId,\n\n        domain: [\n          [\n            \"smart_campaign_id\",\n            \"=\",\n            campaignId\n          ],\n          [\n            \"product_id\",\n            \"=\",\n            finalProductId\n          ],\n          [\n            \"state\",\n            \"!=\",\n            \"cancel\"\n          ]\n        ]\n      }\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1232,
+        -320
+      ],
+      "id": "06f96cf2-2333-435d-8f17-1e95900ca20f",
+      "name": "Construire recherche OF Moto existant"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"call\",\n  \"params\": {\n    \"service\": \"object\",\n    \"method\": \"execute_kw\",\n    \"args\": [\n      \"YOUR_ODOO_DATABASE\",\n       0,\n      \"YOUR_ODOO_API_KEY\",\n      \"mrp.production\",\n      \"search_read\",\n      [\n        {{ JSON.stringify($json.anti_duplicate.domain) }}\n      ],\n      {\n        \"fields\": [\n          \"id\",\n          \"name\",\n          \"product_id\",\n          \"product_qty\",\n          \"state\",\n          \"smart_campaign_id\"\n        ],\n        \"limit\": 1\n      }\n    ]\n  },\n  \"id\": 1\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1440,
+        -320
+      ],
+      "id": "264ba855-5a8d-4184-898f-f965ffbcbd34",
+      "name": "Odoo - Chercher OF Moto existant"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "7451005c-9cf6-476b-b682-7ed02215f3d3",
+              "leftValue": "={{ $json.result.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": "={{ false }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1824,
+        -320
+      ],
+      "id": "2e31e1b4-b681-40a7-a51e-353f557a5424",
+      "name": "OF Moto existe ?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Réutiliser un OF final déjà existant\n// Anti-duplication\n// ============================================================\n\nconst response = $input.first().json;\n\nif (!response?.result || response.result.length === 0) {\n  throw new Error(\n    \"La branche TRUE a été déclenchée mais aucun OF existant n'a été trouvé.\"\n  );\n}\n\nconst existingMO = response.result[0];\n\nreturn [\n  {\n    json: {\n      success: true,\n\n      operation:\n        \"reuse_existing_final_manufacturing_order\",\n\n      duplicate_prevented:\n        true,\n\n      mrp_production_id:\n        existingMO.id ?? null,\n\n      mrp_production_name:\n        existingMO.name ?? null,\n\n      product_id:\n        existingMO.product_id ?? null,\n\n      product_qty:\n        existingMO.product_qty ?? null,\n\n      state:\n        existingMO.state ?? null,\n\n      smart_campaign_id:\n        existingMO.smart_campaign_id ?? null,\n\n      message:\n        \"Un OF Moto existe déjà pour cette campagne. Aucune nouvelle création n'a été effectuée.\"\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1984,
+        -352
+      ],
+      "id": "314718da-6aaa-4445-a008-64c7082b04a8",
+      "name": "Réutiliser OF Moto existant"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Préparer la recherche d'un OF Cadre déjà existant\n// Anti-duplication\n// ============================================================\n\nconst data = $input.first().json;\n\nconst campaignId =\n  Number(data.campaign_id);\n\nconst frameProductId =\n  Number(\n    data.frame_product_id ??\n    data.product_id\n  );\n\nif (!campaignId) {\n  throw new Error(\n    \"campaign_id absent pour la recherche anti-duplication OF Cadre.\"\n  );\n}\n\nif (!frameProductId) {\n  throw new Error(\n    \"Identifiant du produit Cadre absent pour la recherche anti-duplication.\"\n  );\n}\n\nreturn [\n  {\n    json: {\n      ...data,\n\n      anti_duplicate_frame: {\n\n        campaign_id:\n          campaignId,\n\n        product_id:\n          frameProductId,\n\n        domain: [\n          [\n            \"smart_source_campaign_id\",\n            \"=\",\n            campaignId\n          ],\n          [\n            \"product_id\",\n            \"=\",\n            frameProductId\n          ],\n          [\n            \"state\",\n            \"!=\",\n            \"cancel\"\n          ]\n        ]\n      }\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1856,
+        624
+      ],
+      "id": "3b704100-79f9-4179-a622-fc12be46865f",
+      "name": "Construire recherche OF Cadre existant"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"call\",\n  \"params\": {\n    \"service\": \"object\",\n    \"method\": \"execute_kw\",\n    \"args\": [\n      \"YOUR_ODOO_DATABASE\",\n       0,\n      \"YOUR_ODOO_API_KEY\",\n      \"mrp.production\",\n      \"search_read\",\n      [\n        {{ JSON.stringify($json.anti_duplicate_frame.domain) }}\n      ],\n      {\n        \"fields\": [\n          \"id\",\n          \"name\",\n          \"product_id\",\n          \"product_qty\",\n          \"state\",\n          \"smart_source_campaign_id\"\n        ],\n        \"limit\": 1\n      }\n    ]\n  },\n  \"id\": 1\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2064,
+        624
+      ],
+      "id": "6dd3c874-9498-4b89-aa2f-2950a8a14e42",
+      "name": "Odoo - Chercher OF Cadre existant"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c7f4e5dc-3e7f-4a5d-855e-111ee98bf767",
+              "leftValue": "={{ $json.result.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2448,
+        624
+      ],
+      "id": "6e32a221-46d7-4a12-b081-aa56a31a9da6",
+      "name": "OF Cadre existe ?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Réutiliser un OF Cadre déjà existant\n// Anti-duplication\n// ============================================================\n\nconst response = $input.first().json;\n\nif (!response?.result || response.result.length === 0) {\n  throw new Error(\n    \"La branche TRUE a été déclenchée mais aucun OF Cadre existant n'a été trouvé.\"\n  );\n}\n\nconst existingMO = response.result[0];\n\nreturn [\n  {\n    json: {\n      success: true,\n\n      operation:\n        \"reuse_existing_intermediate_manufacturing_order\",\n\n      duplicate_prevented:\n        true,\n\n      mrp_production_id:\n        existingMO.id ?? null,\n\n      mrp_production_name:\n        existingMO.name ?? null,\n\n      product_id:\n        existingMO.product_id ?? null,\n\n      product_qty:\n        existingMO.product_qty ?? null,\n\n      state:\n        existingMO.state ?? null,\n\n      smart_source_campaign_id:\n        existingMO.smart_source_campaign_id ?? null,\n\n      message:\n        \"Un OF Cadre existe déjà pour cette campagne. Aucun nouvel OF Cadre n'a été créé.\"\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2656,
+        576
+      ],
+      "id": "c4a0d866-ea9a-43ff-ba5b-2201eda9b5a3",
+      "name": "Réutiliser OF Cadre existant"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Construire recherche RFQ existante\n//\n// Entrée  : 1 item par fournisseur\n// Sortie  : 1 item par fournisseur\n//\n// Mode : Run Once for All Items\n// ============================================================\n\nconst items = $input.all();\n\nif (!items || items.length === 0) {\n  return [];\n}\n\nconst output = [];\n\nfor (const item of items) {\n\n  const data = item.json;\n\n  const campaignId =\n    Number(data.campaign_id);\n\n  const supplierId =\n    Number(\n      data.supplier_id ??\n      data.partner_id\n    );\n\n\n  // ==========================================================\n  // Vérifications\n  // ==========================================================\n\n  if (\n    !Number.isInteger(campaignId) ||\n    campaignId <= 0\n  ) {\n    throw new Error(\n      \"campaign_id absent ou invalide.\"\n    );\n  }\n\n\n  if (\n    !Number.isInteger(supplierId) ||\n    supplierId <= 0\n  ) {\n    throw new Error(\n      `supplier_id invalide pour la campagne ${campaignId}`\n    );\n  }\n\n\n  // ==========================================================\n  // Domaine anti-doublon\n  // ==========================================================\n\n  const domain = [\n    [\n      \"smart_campaign_id\",\n      \"=\",\n      campaignId\n    ],\n    [\n      \"partner_id\",\n      \"=\",\n      supplierId\n    ],\n    [\n      \"state\",\n      \"!=\",\n      \"cancel\"\n    ]\n  ];\n\n\n  // ==========================================================\n  // Sortie\n  // ==========================================================\n\n  output.push({\n    json: {\n      ...data,\n\n      anti_duplicate_rfq: {\n        campaign_id:\n          campaignId,\n\n        supplier_id:\n          supplierId,\n\n        domain:\n          domain\n      }\n    }\n  });\n\n}\n\n\n// ============================================================\n// Résultat\n// ============================================================\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2560,
+        304
+      ],
+      "id": "b9770b4d-f9b8-44e8-9912-9d95c5baac4b",
+      "name": "Construire recherche RFQ existante"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"call\",\n  \"params\": {\n    \"service\": \"object\",\n    \"method\": \"execute_kw\",\n    \"args\": [\n      \"YOUR_ODOO_DATABASE\",\n       0,\n      \"YOUR_ODOO_API_KEY\",\n      \"purchase.order\",\n      \"search_read\",\n      [\n        {{ JSON.stringify($json.anti_duplicate_rfq.domain) }}\n      ],\n      {\n        \"fields\": [\n          \"id\",\n          \"name\",\n          \"partner_id\",\n          \"state\",\n          \"amount_total\",\n          \"smart_campaign_id\"\n        ],\n        \"limit\": 1\n      }\n    ]\n  },\n  \"id\": 1\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2736,
+        304
+      ],
+      "id": "f94f8291-c710-4b9b-bb7f-676b6a81e59f",
+      "name": "Odoo - Chercher RFQ existante"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "1e78e8c7-a463-4613-9e9c-b5d727edcca6",
+              "leftValue": "={{ $json.result.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2960,
+        16
+      ],
+      "id": "5b88ca4b-cd8c-4bec-85f1-62edfdcdd7ca",
+      "name": "RFQ existe ?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Réutiliser une RFQ déjà existante\n// Anti-duplication\n// ============================================================\n\nconst response = $input.first().json;\n\nif (!response?.result || response.result.length === 0) {\n  throw new Error(\n    \"La branche TRUE a été déclenchée mais aucune RFQ existante n'a été trouvée.\"\n  );\n}\n\nconst existingRFQ = response.result[0];\n\nreturn [\n  {\n    json: {\n      success: true,\n\n      operation:\n        \"reuse_existing_rfq\",\n\n      duplicate_prevented:\n        true,\n\n      purchase_order_id:\n        existingRFQ.id ?? null,\n\n      purchase_order_name:\n        existingRFQ.name ?? null,\n\n      partner_id:\n        existingRFQ.partner_id ?? null,\n\n      state:\n        existingRFQ.state ?? null,\n\n      amount_total:\n        existingRFQ.amount_total ?? null,\n\n      smart_campaign_id:\n        existingRFQ.smart_campaign_id ?? null,\n\n      message:\n        \"Une RFQ existe déjà pour cette campagne et ce fournisseur. Aucune nouvelle RFQ n'a été créée.\"\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3184,
+        -144
+      ],
+      "id": "329a2448-589d-43b8-8c36-57016ea8baa5",
+      "name": "Réutiliser RFQ existante"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Fusionner contexte RFQ + résultat recherche Odoo\n//\n// Entrée :\n//   - $input.all() = réponses Odoo search_read\n//   - \"Construire recherche RFQ existante\"\n//     = contexte original de chaque fournisseur\n//\n// Sortie : 1 item par fournisseur\n//\n// Mode : Run Once for All Items\n// ============================================================\n\n\n// ============================================================\n// 1. Récupérer les réponses Odoo\n// ============================================================\n\nconst responses = $input.all();\n\nif (!responses || responses.length === 0) {\n  return [];\n}\n\n\n// ============================================================\n// 2. Récupérer les contextes RFQ correspondants\n// ============================================================\n\nconst contexts =\n  $(\"Construire recherche RFQ existante\").all();\n\nif (!contexts || contexts.length === 0) {\n  throw new Error(\n    \"Aucun contexte RFQ disponible.\"\n  );\n}\n\n\n// ============================================================\n// 3. Vérifier la cohérence des items\n// ============================================================\n\nif (responses.length !== contexts.length) {\n  throw new Error(\n    `Nombre d'items incohérent : ` +\n    `${contexts.length} contexte(s) RFQ mais ` +\n    `${responses.length} réponse(s) Odoo.`\n  );\n}\n\n\n// ============================================================\n// 4. Fusionner chaque réponse avec son contexte\n// ============================================================\n\nconst output = [];\n\n\nfor (let i = 0; i < responses.length; i++) {\n\n  const response =\n    responses[i].json ?? {};\n\n  const context =\n    contexts[i].json ?? {};\n\n\n  // ----------------------------------------------------------\n  // Erreur JSON-RPC Odoo\n  // ----------------------------------------------------------\n\n  if (response.error) {\n\n    const message =\n      response.error?.data?.message ??\n      response.error?.message ??\n      \"Erreur Odoo inconnue\";\n\n    throw new Error(\n      `Recherche RFQ Odoo échouée : ${message}`\n    );\n  }\n\n\n  // ----------------------------------------------------------\n  // Identifiants\n  // ----------------------------------------------------------\n\n  const campaignId =\n    Number(\n      context.campaign_id ??\n      context.anti_duplicate_rfq?.campaign_id\n    );\n\n  const supplierId =\n    Number(\n      context.supplier_id ??\n      context.partner_id ??\n      context.anti_duplicate_rfq?.supplier_id\n    );\n\n\n  if (\n    !Number.isInteger(campaignId) ||\n    campaignId <= 0\n  ) {\n    throw new Error(\n      `campaign_id invalide pour l'item ${i + 1}`\n    );\n  }\n\n\n  if (\n    !Number.isInteger(supplierId) ||\n    supplierId <= 0\n  ) {\n    throw new Error(\n      `supplier_id invalide pour l'item ${i + 1}`\n    );\n  }\n\n\n  // ----------------------------------------------------------\n  // Résultat search_read Odoo\n  // ----------------------------------------------------------\n\n  const result =\n    Array.isArray(response.result)\n      ? response.result\n      : [];\n\n\n  // ==========================================================\n  // 5. Sortie fusionnée\n  // ==========================================================\n\n  output.push({\n    json: {\n\n      // Conserver tout le contexte de création RFQ\n      ...context,\n\n      campaign_id:\n        campaignId,\n\n      supplier_id:\n        supplierId,\n\n      partner_id:\n        supplierId,\n\n\n      // Réponse Odoo\n      jsonrpc:\n        response.jsonrpc ??\n        \"2.0\",\n\n      rpc_id:\n        response.id ??\n        null,\n\n      result:\n        result,\n\n\n      // Informations pratiques pour la suite\n      rfq_exists:\n        result.length > 0,\n\n      existing_rfq_id:\n        result.length > 0\n          ? Number(result[0]?.id ?? 0) || null\n          : null\n    }\n  });\n\n}\n\n\n// ============================================================\n// 6. Résultat\n// ============================================================\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2848,
+        160
+      ],
+      "id": "99493a93-d419-4dfb-8732-48fc14c72aec",
+      "name": "Fusionner contexte + recherche RFQ"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Fusionner contexte OF Cadre + résultat search_read Odoo\n// ============================================================\n\nconst response = $json;\n\n// Contexte complet avant l'appel HTTP Odoo\nconst context =\n  $(\"Construire recherche OF Cadre existant\").item.json;\n\n\n// ============================================================\n// 1. Vérifier erreur JSON-RPC\n// ============================================================\n\nif (response?.error) {\n\n  const errorName =\n    response.error.data?.name ??\n    \"OdooError\";\n\n  const errorMessage =\n    response.error.data?.message ??\n    response.error.message ??\n    \"Erreur Odoo inconnue\";\n\n  throw new Error(\n    `[${errorName}] Recherche OF Cadre existant impossible : ${errorMessage}`\n  );\n}\n\n\n// ============================================================\n// 2. Vérifier result\n// ============================================================\n\nif (!Array.isArray(response?.result)) {\n  throw new Error(\n    \"Réponse Odoo invalide : result doit être un tableau.\"\n  );\n}\n\n\n// ============================================================\n// 3. Restaurer TOUT le contexte\n// ============================================================\n\nreturn {\n  json: {\n\n    ...context,\n\n    jsonrpc:\n      response.jsonrpc ?? \"2.0\",\n\n    rpc_id:\n      response.id ?? null,\n\n    result:\n      response.result\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2256,
+        624
+      ],
+      "id": "177e349e-17f9-46d8-9928-91f16caf2394",
+      "name": "Fusionner contexte + recherche OF Cadre"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Fusionner contexte OF Moto + résultat search_read Odoo\n// ============================================================\n\nconst response = $json;\n\n// Contexte complet avant l'appel HTTP Odoo\nconst context =\n  $(\"Construire recherche OF Moto existant\").item.json;\n\n\n// ============================================================\n// 1. Vérifier erreur JSON-RPC\n// ============================================================\n\nif (response?.error) {\n\n  const errorName =\n    response.error.data?.name ??\n    \"OdooError\";\n\n  const errorMessage =\n    response.error.data?.message ??\n    response.error.message ??\n    \"Erreur Odoo inconnue\";\n\n  throw new Error(\n    `[${errorName}] Recherche OF Moto existant impossible : ${errorMessage}`\n  );\n}\n\n\n// ============================================================\n// 2. Vérifier result\n// ============================================================\n\nif (!Array.isArray(response?.result)) {\n  throw new Error(\n    \"Réponse Odoo invalide : result doit être un tableau.\"\n  );\n}\n\n\n// ============================================================\n// 3. Restaurer TOUT le contexte\n// ============================================================\n\nreturn {\n  json: {\n\n    ...context,\n\n    jsonrpc:\n      response.jsonrpc ?? \"2.0\",\n\n    rpc_id:\n      response.id ?? null,\n\n    result:\n      response.result\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1648,
+        -320
+      ],
+      "id": "f91ea4f7-90c7-4f1d-903c-98f51716f942",
+      "name": "Fusionner contexte + recherche OF Moto"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"call\",\n  \"params\": {\n    \"service\": \"object\",\n    \"method\": \"execute_kw\",\n    \"args\": [\n      \"YOUR_ODOO_DATABASE\",\n       0,\n      \"YOUR_ODOO_API_KEY\",\n      \"mrp.bom\",\n      \"search_read\",\n      [\n        [\n          [\"product_tmpl_id\", \"=\", 11]\n        ]\n      ],\n      {\n        \"fields\": [\n          \"id\",\n          \"code\",\n          \"product_tmpl_id\",\n          \"product_qty\",\n          \"type\",\n          \"bom_line_ids\"\n        ],\n        \"limit\": 1\n      }\n    ]\n  },\n  \"id\": 6\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        720
+      ],
+      "id": "4ab97dd6-6c68-41f9-b249-7042414a2226",
+      "name": "Odoo - Chercher BOM composants"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "418af9b7-f84a-4587-aef7-91e35069ea0b",
+              "leftValue": "={{ \n  $items(\"Préparer réapprovisionnement\").some(item => {\n    const d = item.json;\n\n    const isFrame =\n      d.default_code === \"SP-SF-CADRE\" ||\n      Number(d.product_id) === 13;\n\n    const missing = Number(\n      d.shortage_qty ??\n      d.missing ??\n      d.purchase_qty ??\n      0\n    );\n\n    return isFrame && missing > 0;\n  })\n}}",
+              "rightValue": 0,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1168,
+        544
+      ],
+      "id": "807d243b-373a-4bec-8268-85ee945c1fef",
+      "name": "Cadre à fabriquer ?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Le Cadre est déjà disponible.\n// Aucun achat de tubes n'est nécessaire.\n// ============================================================\n\nconst data = $(\"Préparer réapprovisionnement\").item.json;\n\nreturn [\n  {\n    json: {\n      ...data,\n\n      skip_purchase: true,\n\n      purchase_type: \"tube_steel\",\n\n      reason: \"frame_already_available\",\n\n      message:\n        \"Le Cadre moto est déjà disponible. Aucun achat de Tube acier n'est nécessaire.\"\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        256
+      ],
+      "id": "ff1db818-76b9-4000-b7f1-bb9fb00e6c8a",
+      "name": "Aucun achat Tube requis"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Supprimer les branches techniques sans achat réel\n// ============================================================\n\nconst items = $input.all();\n\nreturn items.filter(item => {\n  return item.json?.skip_purchase !== true;\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        80
+      ],
+      "id": "2022b3d0-d1a5-4a1b-bb01-cd2322216086",
+      "name": "Filtrer achats requis"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction\n// Notification stock / sous-assemblage\n//\n// Mode : Run Once for All Items\n// ============================================================\n\nconst items = $input.all();\n\nif (!items || items.length === 0) {\n  return [];\n}\n\n\n// ============================================================\n// 1. Données\n// ============================================================\n\nconst data = items.map(item => item.json);\n\nconst context = data[0];\n\nconst campaignId =\n  Number(context.campaign_id);\n\nconst campaignReference =\n  context.campaign_reference ??\n  context.reference ??\n  `Campagne ${campaignId}`;\n\nconst eventType =\n  context.event_type ??\n  context.type ??\n  null;\n\n\nif (\n  !Number.isInteger(campaignId) ||\n  campaignId <= 0\n) {\n  throw new Error(\n    \"campaign_id absent ou invalide.\"\n  );\n}\n\n\n// ============================================================\n// 2. Composants manquants\n// ============================================================\n\nconst shortages = data.filter(item => {\n\n  const missing =\n    Number(\n      item.shortage_qty ??\n      item.missing ??\n      0\n    );\n\n  return missing > 0;\n});\n\n\nif (shortages.length === 0) {\n  return [];\n}\n\n\n// ============================================================\n// 3. Identifier le cadre\n// ============================================================\n\nconst frameShortages = shortages.filter(item => {\n\n  return (\n    item.default_code === \"SP-SF-CADRE\" ||\n    Number(item.product_id) === 13\n  );\n\n});\n\n\n// ============================================================\n// 4. Cas spécial : après réception fournisseur,\n//    seul le cadre reste à fabriquer\n// ============================================================\n\nconst onlyFrameMissing =\n  shortages.length === frameShortages.length &&\n  frameShortages.length > 0;\n\n\nif (onlyFrameMissing) {\n\n  const lines = frameShortages.map(item => {\n\n    const code =\n      item.default_code ??\n      \"SP-SF-CADRE\";\n\n    const name =\n      item.product_name ??\n      \"SP - Cadre moto\";\n\n    const missing =\n      Number(\n        item.shortage_qty ??\n        item.missing ??\n        0\n      );\n\n    return (\n      `• [${code}] ${name}` +\n      ` — quantité à fabriquer : ${missing}`\n    );\n\n  });\n\n\n  const message =\n    `Sous-assemblage requis pour la campagne ${campaignReference}.\\n\\n` +\n    `${lines.join(\"\\n\")}\\n\\n` +\n    `La fabrication intermédiaire va être lancée automatiquement.`;\n\n\n  return [\n    {\n      json: {\n        ...context,\n\n        campaign_id:\n          campaignId,\n\n        campaign_reference:\n          campaignReference,\n\n        notification: {\n          type:\n            \"SUBASSEMBLY_REQUIRED\",\n\n          subject:\n            `SmartProduction - Sous-assemblage requis - ${campaignReference}`,\n\n          message:\n            message,\n\n          shortages:\n            shortages\n        }\n      }\n    }\n  ];\n}\n\n\n// ============================================================\n// 5. Cas normal : rupture de stock\n// ============================================================\n\nconst shortageLines = shortages.map(item => {\n\n  const code =\n    item.default_code ??\n    item.product_code ??\n    \"\";\n\n  const name =\n    item.product_name ??\n    item.name ??\n    \"Produit\";\n\n  const required =\n    Number(\n      item.required_qty ??\n      item.required ??\n      0\n    );\n\n  const available =\n    Number(\n      item.free_qty ??\n      item.qty_available ??\n      item.available ??\n      0\n    );\n\n  const missing =\n    Number(\n      item.shortage_qty ??\n      item.missing ??\n      0\n    );\n\n  return (\n    `• [${code}] ${name}` +\n    ` — besoin : ${required}` +\n    ` — disponible : ${available}` +\n    ` — manquant : ${missing}`\n  );\n\n});\n\n\nconst message =\n  `Rupture de stock détectée pour la campagne ${campaignReference}.\\n\\n` +\n  `Composants manquants :\\n` +\n  `${shortageLines.join(\"\\n\")}\\n\\n` +\n  `Le workflow de réapprovisionnement a été lancé automatiquement.`;\n\n\n// ============================================================\n// 6. Sortie\n// ============================================================\n\nreturn [\n  {\n    json: {\n      ...context,\n\n      campaign_id:\n        campaignId,\n\n      campaign_reference:\n        campaignReference,\n\n      notification: {\n        type:\n          \"STOCK_SHORTAGE\",\n\n        subject:\n          `SmartProduction - Rupture de stock - ${campaignReference}`,\n\n        message:\n          message,\n\n        shortage_count:\n          shortages.length,\n\n        shortages:\n          shortages\n      }\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        368
+      ],
+      "id": "9a90b1e2-bccf-4951-8494-9e6c2310ad4d",
+      "name": "Préparer notification rupture"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  jsonrpc: \"2.0\",\n  method: \"call\",\n  params: {\n    service: \"object\",\n    method: \"execute_kw\",\n    args: [\n      \"YOUR_ODOO_DATABASE\",\n       0,\n      \"YOUR_ODOO_API_KEY\",\n      \"smart.production.campaign\",\n      \"action_n8n_post_notification\",\n      [\n        [\n          Number($json.campaign_id)\n        ],\n        $json.notification.message\n      ],\n      {}\n    ]\n  },\n  id: 1\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        848,
+        176
+      ],
+      "id": "644b6ae1-b09e-4607-9cdb-c53ff2c9485b",
+      "name": "Odoo - Notifier rupture stock"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction\n// Préparer notification : réception fournisseur terminée\n// Event : purchase.received\n//\n// Mode : Run Once for All Items\n// ============================================================\n\nconst data = $input.first()?.json;\n\nif (!data) {\n  return [];\n}\n\n\n// ============================================================\n// 1. Vérifier le type d'événement\n// ============================================================\n\nconst eventType =\n  data.event_type ??\n  data.type ??\n  null;\n\nif (eventType !== \"purchase.received\") {\n  return [];\n}\n\n\n// ============================================================\n// 2. Contexte campagne\n// ============================================================\n\nconst campaignId =\n  Number(data.campaign_id);\n\nconst campaignReference =\n  data.campaign_reference ??\n  data.reference ??\n  `Campagne ${campaignId}`;\n\n\nif (\n  !Number.isInteger(campaignId) ||\n  campaignId <= 0\n) {\n  throw new Error(\n    \"campaign_id absent ou invalide pour la notification de réception.\"\n  );\n}\n\n\n// ============================================================\n// 3. Construire le message\n// ============================================================\n\nconst message =\n  `Réception fournisseur terminée pour la campagne ${campaignReference}.\\n\\n` +\n  `Tous les articles attendus pour le réapprovisionnement ont été réceptionnés.\\n\\n` +\n  `Le stock est maintenant disponible et l'orchestration de la production reprend automatiquement.`;\n\n\n// ============================================================\n// 4. Sortie\n// ============================================================\n\nreturn [\n  {\n    json: {\n      ...data,\n\n      campaign_id:\n        campaignId,\n\n      campaign_reference:\n        campaignReference,\n\n      notification: {\n        type:\n          \"PURCHASE_RECEIVED\",\n\n        subject:\n          `SmartProduction - Réception fournisseur - ${campaignReference}`,\n\n        message:\n          message\n      }\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        -304
+      ],
+      "id": "3796b071-25eb-4e35-a371-526674eb1157",
+      "name": "Préparer notification réception fournisseur"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  jsonrpc: \"2.0\",\n  method: \"call\",\n  params: {\n    service: \"object\",\n    method: \"execute_kw\",\n    args: [\n      \"YOUR_ODOO_DATABASE\",\n       0,\n      \"YOUR_ODOO_API_KEY\",\n      \"smart.production.campaign\",\n      \"action_n8n_post_notification\",\n      [\n        [\n          Number($json.campaign_id)\n        ],\n        $json.notification.message\n      ],\n      {}\n    ]\n  },\n  id: 1\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        752,
+        -304
+      ],
+      "id": "0aaf079f-d9c4-40e1-84e5-1a6256125f99",
+      "name": "Odoo - Notifier réception fournisseur"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction\n// Préparer notification : sous-assemblage terminé\n//\n// Event : subassembly.completed\n// Mode  : Run Once for All Items\n// ============================================================\n\nconst data = $input.first()?.json;\n\nif (!data) {\n  return [];\n}\n\n\n// ============================================================\n// 1. Vérifier le type d'événement\n// ============================================================\n\nconst eventType =\n  data.event_type ??\n  data.type ??\n  null;\n\nif (eventType !== \"subassembly.completed\") {\n  return [];\n}\n\n\n// ============================================================\n// 2. Contexte campagne\n// ============================================================\n\nconst campaignId =\n  Number(data.campaign_id);\n\nconst campaignReference =\n  data.campaign_reference ??\n  data.reference ??\n  `Campagne ${campaignId}`;\n\nif (\n  !Number.isInteger(campaignId) ||\n  campaignId <= 0\n) {\n  throw new Error(\n    \"campaign_id absent ou invalide pour la notification sous-assemblage.\"\n  );\n}\n\n\n// ============================================================\n// 3. Informations de l'OF intermédiaire\n// ============================================================\n//\n// IMPORTANT :\n// Ne pas utiliser data.product_name ici.\n// product_name représente le produit FINAL de la campagne\n// (Moto SP-125), pas forcément le sous-assemblage.\n// ============================================================\n\nconst productionName =\n  data.subassembly_production_name ??\n  data.source_production_name ??\n  data.production_name ??\n  data.mo_name ??\n  data.manufacturing_order_name ??\n  null;\n\n\n// ============================================================\n// 4. Nom du sous-assemblage\n// ============================================================\n\nconst subassemblyName =\n  data.subassembly_product_name ??\n  data.source_product_name ??\n  data.produced_product_name ??\n  data.component_name ??\n  \"SP - Cadre moto\";\n\n\n// ============================================================\n// 5. Construire le message\n// ============================================================\n\nconst lines = [];\n\nlines.push(\n  `Sous-assemblage terminé pour la campagne ${campaignReference}.`\n);\n\nlines.push(\"\");\n\nif (productionName) {\n  lines.push(\n    `Ordre de fabrication intermédiaire : ${productionName}`\n  );\n\n  lines.push(\"\");\n}\n\nlines.push(\n  `${subassemblyName} a été fabriqué avec succès.`\n);\n\nlines.push(\"\");\n\nlines.push(\n  \"Une nouvelle analyse du stock SmartProduction est lancée automatiquement afin de poursuivre la fabrication du produit final.\"\n);\n\n\nconst message =\n  lines.join(\"\\n\");\n\n\n// ============================================================\n// 6. Sortie\n// ============================================================\n\nreturn [\n  {\n    json: {\n      ...data,\n\n      campaign_id:\n        campaignId,\n\n      campaign_reference:\n        campaignReference,\n\n      notification: {\n\n        type:\n          \"SUBASSEMBLY_COMPLETED\",\n\n        subject:\n          `SmartProduction - Sous-assemblage terminé - ${campaignReference}`,\n\n        message:\n          message\n      }\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        16
+      ],
+      "id": "7b3098c7-bdc6-40a2-81e7-90e1a25a40e5",
+      "name": "Préparer notification sous-assemblage"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://YOUR_ODOO_HOST:8069/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  jsonrpc: \"2.0\",\n  method: \"call\",\n  params: {\n    service: \"object\",\n    method: \"execute_kw\",\n    args: [\n      \"YOUR_ODOO_DATABASE\",\n       0,\n      \"YOUR_ODOO_API_KEY\",\n      \"smart.production.campaign\",\n      \"action_n8n_post_notification\",\n      [\n        [\n          Number($json.campaign_id)\n        ],\n        $json.notification.message\n      ],\n      {}\n    ]\n  },\n  id: 1\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        544,
+        -112
+      ],
+      "id": "1d23b6f5-7cb7-4439-84bf-8d13d77bbaca",
+      "name": "HTTP Request"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Analyser disponibilité stock": {
+      "main": [
+        [
+          {
+            "node": "Décision globale production",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Décision globale production": {
+      "main": [
+        [
+          {
+            "node": "Stock suffisant ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stock suffisant ?": {
+      "main": [
+        [
+          {
+            "node": "Préparer OF Moto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Préparer réapprovisionnement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer réapprovisionnement": {
+      "main": [
+        [
+          {
+            "node": "Préparer achats directs",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Cadre à fabriquer ?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Préparer notification rupture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Lire composants Cadre": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Lire stock Tube acier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Lire stock Tube acier": {
+      "main": [
+        [
+          {
+            "node": "Analyser stock Tube acier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyser stock Tube acier": {
+      "main": [
+        [
+          {
+            "node": "Tube disponible ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tube disponible ?": {
+      "main": [
+        [
+          {
+            "node": "Préparer OF Cadres",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Préparer achat Tube acier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer achat Tube acier": {
+      "main": [
+        [
+          {
+            "node": "Fusion achats fournisseur",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Préparer achats directs": {
+      "main": [
+        [
+          {
+            "node": "Fusion achats fournisseur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fusion achats fournisseur": {
+      "main": [
+        [
+          {
+            "node": "Filtrer achats requis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer RFQ fournisseurs": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Lire produits achats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Lire produits achats": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Lire fournisseurs produits",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Lire fournisseurs produits": {
+      "main": [
+        [
+          {
+            "node": "Normaliser offres fournisseurs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normaliser offres fournisseurs": {
+      "main": [
+        [
+          {
+            "node": "Calculer coût offres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculer coût offres": {
+      "main": [
+        [
+          {
+            "node": "Classer offres fournisseurs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classer offres fournisseurs": {
+      "main": [
+        [
+          {
+            "node": "Préparer création RFQ Odoo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer création RFQ Odoo": {
+      "main": [
+        [
+          {
+            "node": "Construire recherche RFQ existante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Construire requête RFQ Odoo": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Créer RFQ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer OF Moto": {
+      "main": [
+        [
+          {
+            "node": "Construire recherche OF Moto existant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Construire requête OF Odoo": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Créer OF Moto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer OF Cadres": {
+      "main": [
+        [
+          {
+            "node": "Construire recherche OF Cadre existant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Construire requête OF Cadres": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Créer OF Cadres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entrée campagne Odoo": {
+      "main": [
+        [
+          {
+            "node": "Contexte campagne",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contexte campagne": {
+      "main": [
+        [
+          {
+            "node": "Préparer besoins campagne",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Préparer notification réception fournisseur",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Préparer notification sous-assemblage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer besoins campagne": {
+      "main": [
+        [
+          {
+            "node": "Construire requête stock composants",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Construire requête stock composants": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Lire stock composants dynamique",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Lire stock composants dynamique": {
+      "main": [
+        [
+          {
+            "node": "Normaliser stock dynamique",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normaliser stock dynamique": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Analyser disponibilité stock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Créer OF Moto": {
+      "main": [
+        [
+          {
+            "node": "Vérifier réponse Odoo - OF Moto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Créer OF Cadres": {
+      "main": [
+        [
+          {
+            "node": "Vérifier réponse Odoo - OF Cadres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Créer RFQ": {
+      "main": [
+        [
+          {
+            "node": "Vérifier réponse Odoo - RFQ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Construire recherche OF Moto existant": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Chercher OF Moto existant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Chercher OF Moto existant": {
+      "main": [
+        [
+          {
+            "node": "Fusionner contexte + recherche OF Moto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OF Moto existe ?": {
+      "main": [
+        [
+          {
+            "node": "Réutiliser OF Moto existant",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Construire requête OF Odoo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Construire recherche OF Cadre existant": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Chercher OF Cadre existant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Chercher OF Cadre existant": {
+      "main": [
+        [
+          {
+            "node": "Fusionner contexte + recherche OF Cadre",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OF Cadre existe ?": {
+      "main": [
+        [
+          {
+            "node": "Réutiliser OF Cadre existant",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Construire requête OF Cadres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Construire recherche RFQ existante": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Chercher RFQ existante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Chercher RFQ existante": {
+      "main": [
+        [
+          {
+            "node": "Fusionner contexte + recherche RFQ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RFQ existe ?": {
+      "main": [
+        [
+          {
+            "node": "Réutiliser RFQ existante",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Construire requête RFQ Odoo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fusionner contexte + recherche RFQ": {
+      "main": [
+        [
+          {
+            "node": "RFQ existe ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fusionner contexte + recherche OF Cadre": {
+      "main": [
+        [
+          {
+            "node": "OF Cadre existe ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fusionner contexte + recherche OF Moto": {
+      "main": [
+        [
+          {
+            "node": "OF Moto existe ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Chercher BOM composants": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Lire composants Cadre",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cadre à fabriquer ?": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Chercher BOM composants",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aucun achat Tube requis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aucun achat Tube requis": {
+      "main": [
+        [
+          {
+            "node": "Fusion achats fournisseur",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Filtrer achats requis": {
+      "main": [
+        [
+          {
+            "node": "Préparer RFQ fournisseurs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer notification rupture": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Notifier rupture stock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer notification réception fournisseur": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Notifier réception fournisseur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer notification sous-assemblage": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

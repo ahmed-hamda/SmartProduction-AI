@@ -1,0 +1,115 @@
+{
+  "name": "SmartProduction - Campaign Validated",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smartproduction/campaign/validated",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "45c14ac4-25b0-4ad6-8728-31635032b6bd",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// SmartProduction AI\n// Validation et normalisation des événements Odoo → n8n\n//\n// Événements pris en charge :\n// - campaign.validated\n// - purchase.received\n// - subassembly.completed\n// ============================================================\n\nconst event = $json.body ?? $json;\n\n\n// ============================================================\n// 1. Vérification event_id\n// ============================================================\n\nif (!event.event_id) {\n  throw new Error(\n    \"event_id manquant\"\n  );\n}\n\n\n// ============================================================\n// 2. Vérification event_type\n// ============================================================\n\nconst supportedEventTypes = new Set([\n  \"campaign.validated\",\n  \"purchase.received\",\n  \"subassembly.completed\"\n]);\n\nif (\n  !event.event_type ||\n  !supportedEventTypes.has(event.event_type)\n) {\n  throw new Error(\n    `event_type non pris en charge : ${\n      event.event_type ?? \"absent\"\n    }`\n  );\n}\n\n\n// ============================================================\n// 3. Vérification campagne\n// ============================================================\n\nif (\n  !event.campaign?.id ||\n  !event.campaign?.reference\n) {\n  throw new Error(\n    \"Informations de campagne incomplètes\"\n  );\n}\n\n\n// ============================================================\n// 4. Vérification produit final\n// ============================================================\n\nif (\n  !event.campaign?.product?.id ||\n  !event.campaign?.product?.name\n) {\n  throw new Error(\n    \"Produit de la campagne incomplet\"\n  );\n}\n\n\n// ============================================================\n// 5. Vérification quantité de campagne\n// ============================================================\n\nconst campaignQuantity =\n  Number(event.campaign.quantity ?? 0);\n\nif (\n  !Number.isFinite(campaignQuantity) ||\n  campaignQuantity <= 0\n) {\n  throw new Error(\n    \"Quantité de campagne invalide\"\n  );\n}\n\n\n// ============================================================\n// 6. Vérification requirements\n// ============================================================\n\nconst requirements =\n  Array.isArray(event.requirements)\n    ? event.requirements\n    : [];\n\n\n// ============================================================\n// 7. Informations spécifiques au déclencheur\n// ============================================================\n//\n// purchase.received et subassembly.completed peuvent contenir\n// un bloc \"trigger\" fourni par Odoo.\n//\n// On le conserve intégralement afin que le Workflow 2 puisse\n// savoir ce qui a provoqué la nouvelle orchestration.\n// ============================================================\n\nconst trigger =\n  event.trigger &&\n  typeof event.trigger === \"object\"\n    ? event.trigger\n    : null;\n\n\n// ============================================================\n// 8. Sortie normalisée\n// ============================================================\n\nreturn [\n  {\n    json: {\n\n      accepted:\n        true,\n\n      event_id:\n        event.event_id,\n\n      event_type:\n        event.event_type,\n\n      sent_at:\n        event.sent_at ?? null,\n\n\n      // ------------------------------------------------------\n      // Campagne complète\n      // ------------------------------------------------------\n\n      campaign: {\n        ...event.campaign,\n\n        quantity:\n          campaignQuantity\n      },\n\n\n      // ------------------------------------------------------\n      // Besoins de production\n      // ------------------------------------------------------\n\n      requirements:\n        requirements,\n\n\n      // ------------------------------------------------------\n      // Origine de la relance éventuelle\n      // ------------------------------------------------------\n\n      trigger:\n        trigger\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "a15d0d31-ba82-4120-9e4d-b79840e978d5",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "45e6de5f-e1d8-47cb-bf0e-beaa97b76536",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_ORCHESTRATION_WORKFLOW_ID",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        352,
+        176
+      ],
+      "id": "6d29aff2-a371-4fea-a22d-dd6fd8406f54",
+      "name": "Lancer orchestration production"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Lancer orchestration production",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

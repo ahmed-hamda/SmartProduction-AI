@@ -1,0 +1,13 @@
+SMARTPRODUCTION AI — ODOO 19 COMMUNITY
+Module version: 19.0.2.2.0
+
+1. Back up your database and existing custom addons.
+2. Copy smart_production_ai into a configured custom addons directory.
+3. Restart Odoo, update the Apps list and install or upgrade the module.
+4. Configure products, BoMs, suppliers, inventory and integration permissions.
+5. Import and configure the n8n workflows using the repository's n8n/README.md.
+6. Configure the Odoo webhook URL and token. Never commit real credentials.
+7. Run acceptance scenarios in a test database before production use.
+
+Read README.md for the full setup and docs/RECETTE.md for acceptance scenarios.
+The public workflow templates require local configuration and runtime testing.

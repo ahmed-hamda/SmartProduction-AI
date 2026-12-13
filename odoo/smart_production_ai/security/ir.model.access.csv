@@ -1,0 +1,5 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_campaign_user,Campagne consultation,model_smart_production_campaign,group_smart_user,1,0,0,0
+access_campaign_manager,Campagne responsable,model_smart_production_campaign,group_smart_manager,1,1,1,1
+access_n8n_event_user,Evenement n8n consultation,model_smart_production_n8n_event,smart_production_ai.group_smart_user,1,0,0,0
+access_n8n_event_manager,Evenement n8n responsable,model_smart_production_n8n_event,smart_production_ai.group_smart_manager,1,1,0,0

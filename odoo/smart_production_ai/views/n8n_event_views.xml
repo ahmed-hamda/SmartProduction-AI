@@ -1,0 +1,287 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<odoo>
+
+    <!-- =====================================================
+         SmartProduction AI
+         Liste des événements n8n
+         ===================================================== -->
+
+    <record id="view_n8n_event_list"
+            model="ir.ui.view">
+
+        <field name="name">smart.production.n8n.event.list</field>
+
+        <field name="model">smart.production.n8n.event</field>
+
+        <field name="arch" type="xml">
+
+            <list create="0"
+                  edit="0"
+                  delete="0"
+                  decoration-success="state == 'sent'"
+                  decoration-danger="state == 'failed'"
+                  decoration-muted="state == 'cancel'">
+
+                <field name="create_date"
+                       string="Créé le"/>
+
+                <field name="campaign_id"/>
+
+                <field name="event_type"
+                       widget="badge"/>
+
+                <field name="event_id"/>
+
+                <field name="state"
+                       widget="badge"/>
+
+                <field name="attempts"
+                       string="Tentatives"/>
+
+                <field name="next_attempt_at"
+                       string="Prochaine tentative"/>
+
+                <field name="last_attempt_at"
+                       string="Dernière tentative"/>
+
+                <field name="sent_at"
+                       string="Envoyé le"/>
+
+            </list>
+
+        </field>
+
+    </record>
+
+
+    <!-- =====================================================
+         Formulaire événement n8n
+         ===================================================== -->
+
+    <record id="view_n8n_event_form"
+            model="ir.ui.view">
+
+        <field name="name">smart.production.n8n.event.form</field>
+
+        <field name="model">smart.production.n8n.event</field>
+
+        <field name="arch" type="xml">
+
+            <form create="0"
+                  edit="0"
+                  delete="0">
+
+                <sheet>
+
+                    <!-- =====================================
+                         Informations principales
+                         ===================================== -->
+
+                    <group>
+
+                        <group>
+
+                            <field name="campaign_id"/>
+
+                            <field name="event_type"
+                                   widget="badge"/>
+
+                            <field name="event_id"/>
+
+                            <field name="state"
+                                   widget="badge"/>
+
+                        </group>
+
+                        <group>
+
+                            <field name="attempts"
+                                   string="Tentatives"/>
+
+                            <field name="next_attempt_at"
+                                   string="Prochaine tentative"/>
+
+                            <field name="last_attempt_at"
+                                   string="Dernière tentative"/>
+
+                            <field name="sent_at"
+                                   string="Envoyé le"/>
+
+                        </group>
+
+                    </group>
+
+
+                    <!-- =====================================
+                         Payload JSON
+                         ===================================== -->
+
+                    <group string="Payload">
+
+                        <field name="payload_json"
+                               nolabel="1"
+                               readonly="1"/>
+
+                    </group>
+
+
+                    <!-- =====================================
+                         Dernière erreur
+                         ===================================== -->
+
+                    <group string="Dernière erreur">
+
+                        <field name="last_error"
+                               nolabel="1"
+                               readonly="1"/>
+
+                    </group>
+
+                </sheet>
+
+            </form>
+
+        </field>
+
+    </record>
+
+
+    <!-- =====================================================
+         Recherche
+         ===================================================== -->
+
+    <record id="view_n8n_event_search"
+            model="ir.ui.view">
+
+        <field name="name">smart.production.n8n.event.search</field>
+
+        <field name="model">smart.production.n8n.event</field>
+
+        <field name="arch" type="xml">
+
+            <search>
+
+                <!-- =========================================
+                     Champs de recherche
+                     ========================================= -->
+
+                <field name="campaign_id"/>
+
+                <field name="event_id"/>
+
+                <field name="event_type"/>
+
+                <field name="state"/>
+
+
+                <!-- =========================================
+                     Types d'événements
+                     ========================================= -->
+
+                <filter string="Campagne validée"
+                        name="event_campaign_validated"
+                        domain="[('event_type', '=', 'campaign.validated')]"/>
+
+                <filter string="Réception fournisseur"
+                        name="event_purchase_received"
+                        domain="[('event_type', '=', 'purchase.received')]"/>
+
+                <filter string="Sous-assemblage terminé"
+                        name="event_subassembly_completed"
+                        domain="[('event_type', '=', 'subassembly.completed')]"/>
+
+
+                <separator/>
+
+
+                <!-- =========================================
+                     États
+                     ========================================= -->
+
+                <filter string="En attente"
+                        name="state_pending"
+                        domain="[('state', '=', 'pending')]"/>
+
+                <filter string="Envoyés"
+                        name="state_sent"
+                        domain="[('state', '=', 'sent')]"/>
+
+                <filter string="Échec"
+                        name="state_failed"
+                        domain="[('state', '=', 'failed')]"/>
+
+                <filter string="Annulés"
+                        name="state_cancel"
+                        domain="[('state', '=', 'cancel')]"/>
+
+
+                <separator/>
+
+
+                <!-- =========================================
+                     Groupements
+                     ========================================= -->
+
+                <group>
+
+                    <filter string="Campagne"
+                        name="group_campaign"
+                        context="{'group_by': 'campaign_id'}"/>
+
+                    <filter string="Type d'événement"
+                        name="group_event_type"
+                        context="{'group_by': 'event_type'}"/>
+
+                    <filter string="État"
+                        name="group_state"
+                        context="{'group_by': 'state'}"/>
+
+                </group>
+
+            </search>
+
+        </field>
+
+    </record>
+
+
+    <!-- =====================================================
+         Action
+         ===================================================== -->
+
+    <record id="action_n8n_events"
+            model="ir.actions.act_window">
+
+        <field name="name">Événements n8n</field>
+
+        <field name="res_model">smart.production.n8n.event</field>
+
+        <field name="view_mode">list,form</field>
+
+        <field name="search_view_id"
+               ref="view_n8n_event_search"/>
+
+        <field name="help"
+               type="html">
+
+            <p>
+                Historique des événements SmartProduction
+                envoyés vers n8n.
+            </p>
+
+            <p>
+                Les événements peuvent correspondre à :
+            </p>
+
+            <ul>
+                <li>la validation d'une campagne ;</li>
+                <li>la fin des réceptions fournisseurs ;</li>
+                <li>la fin d'un sous-assemblage.</li>
+            </ul>
+
+        </field>
+
+    </record>
+
+</odoo>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<odoo>
+
+    <record id="view_mrp_production_form_smart"
+            model="ir.ui.view">
+
+        <field name="name">mrp.production.form.smart.campaign</field>
+
+        <field name="model">mrp.production</field>
+
+        <field name="inherit_id"
+               ref="mrp.mrp_production_form_view"/>
+
+        <field name="arch"
+               type="xml">
+
+            <xpath expr="//page[@name='miscellaneous']//field[@name='origin']"
+                   position="after">
+
+                <!-- =========================================
+                     OF FINAL
+                     Exemple : Moto SP-125
+                     ========================================= -->
+
+                <field name="smart_campaign_id"
+                       readonly="1"
+                       groups="smart_production_ai.group_smart_user"
+                       invisible="not smart_campaign_id"/>
+
+
+                <!-- =========================================
+                     OF INTERMÉDIAIRE
+                     Exemple : Cadre moto
+                     ========================================= -->
+
+                <field name="smart_source_campaign_id"
+                       readonly="1"
+                       groups="smart_production_ai.group_smart_user"
+                       invisible="not smart_source_campaign_id"/>
+
+            </xpath>
+
+        </field>
+
+    </record>
+
+</odoo>
